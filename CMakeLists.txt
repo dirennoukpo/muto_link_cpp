@@ -21,8 +21,10 @@ target_include_directories(muto_link_cpp_lib
 )
 
 if(MUTO_LINK_CPP_BUILD_EXAMPLES)
-    add_executable(muto_link_cpp_main examples/main.cpp)
-    target_link_libraries(muto_link_cpp_main PRIVATE muto_link_cpp_lib)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/main.cpp")
+        add_executable(muto_link_cpp_main examples/main.cpp)
+        target_link_libraries(muto_link_cpp_main PRIVATE muto_link_cpp_lib)
+    endif()
 
     add_executable(muto_link_cpp_servo_test examples/servo_test.cpp)
     target_link_libraries(muto_link_cpp_servo_test PRIVATE muto_link_cpp_lib)
