@@ -1,3 +1,4 @@
+# Build directories
 build/
 cmake-build-*/
 
@@ -18,4 +19,29 @@ CTestTestfile.cmake
 cmake_install.cmake
 Makefile
 install_manifest.txt
+
+# IDE/editor files
+.vscode/
+.idea/
+*.code-workspace
+
+# Logs
+*.log
+
+# Temporary files
+*~
+*.swp
+*.tmp
+
+# Python caches (if any scripts added later)
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+
+# Windows
+Thumbs.db
+
+# Misc
 /build/
