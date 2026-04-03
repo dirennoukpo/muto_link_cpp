@@ -1,5 +1,6 @@
 #include <cassert>
 #include <cstdint>
+#include <cmath>
 #include <memory>
 
 #include "muto_link/sensor.hpp"
@@ -9,6 +10,20 @@
 using muto_link::Instruction;
 using muto_link::Protocol;
 using muto_link::Sensor;
+
+static void test_conversion_helpers() {
+    assert(Sensor::toDegrees(0x0064) == 1.0f);
+    assert(Sensor::toDegrees(0xFF9C) == -1.0f);
+
+    assert(Sensor::toG(0x2000) == 1.0f);
+    assert(Sensor::toG(0xE000) == -1.0f);
+
+    const float ms2 = Sensor::toMs2(0x2000);
+    assert(std::fabs(ms2 - Sensor::kGravityMs2) < 1e-4f);
+
+    assert(Sensor::toDegPerSec(0x0010) == (16.0f / Sensor::kGyroScale));
+    assert(Sensor::toDegPerSec(0xFFF0) == (-16.0f / Sensor::kGyroScale));
+}
 
 static void test_get_imu_angle() {
     auto transport = std::make_unique<test_support::FakeTransport>();
@@ -93,6 +108,7 @@ static void test_sensor_short_response() {
 }
 
 int main() {
+    test_conversion_helpers();
     test_get_imu_angle();
     test_get_raw_imu_data();
     test_sensor_short_response();
