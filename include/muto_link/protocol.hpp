@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "muto_link/export.hpp"
+
 namespace muto_link {
 
 /**
@@ -46,7 +48,7 @@ enum class Instruction : uint8_t {
  * - CHK = Somme de contrôle
  * - 0x00 0xAA = Queue de trame
  */
-class Protocol {
+class MUTO_LINK_API Protocol {
 public:
     static constexpr uint8_t kHeader1 = 0x55;      ///< Premier octet d'en-tête
     static constexpr uint8_t kHeader2 = 0x00;      ///< Deuxième octet d'en-tête

@@ -86,6 +86,16 @@ IMUAngleData Sensor::getImuAngle() {
     };
 }
 
+EulerAnglesDeg Sensor::getImuAngleDegrees() {
+    const auto raw = getImuAngle();
+    return EulerAnglesDeg {
+        toDegrees(raw.roll),
+        toDegrees(raw.pitch),
+        toDegrees(raw.yaw),
+        raw.temperature,
+    };
+}
+
 /**
  * @brief Récupère toutes les données brutes de l'IMU 9-axes.
  * 
@@ -119,6 +129,21 @@ RawIMUData Sensor::getRawImuData() {
         Protocol::unpackUint16BE({response[12], response[13]}), // Mag X
         Protocol::unpackUint16BE({response[14], response[15]}), // Mag Y
         Protocol::unpackUint16BE({response[16], response[17]})  // Mag Z
+    };
+}
+
+Imu9AxesPhysical Sensor::getImuPhysical() {
+    const auto raw = getRawImuData();
+    return Imu9AxesPhysical {
+        toMs2(raw.accel_x),
+        toMs2(raw.accel_y),
+        toMs2(raw.accel_z),
+        toDegPerSec(raw.gyro_x),
+        toDegPerSec(raw.gyro_y),
+        toDegPerSec(raw.gyro_z),
+        static_cast<float>(static_cast<int16_t>(raw.mag_x)),
+        static_cast<float>(static_cast<int16_t>(raw.mag_y)),
+        static_cast<float>(static_cast<int16_t>(raw.mag_z)),
     };
 }
 

@@ -325,6 +325,74 @@ ctest --verbose
 ./test_sensor
 ```
 
+### Exemple charge dynamiquement la librairie
+
+```bash
+cmake --build build --target muto_link_cpp_imu_raw_loop_loader
+./build/muto_link_cpp_imu_raw_loop_loader ./build/libmuto_link_cpp_lib.so /dev/ttyUSB0
+```
+
+### Exemple Python via ctypes
+
+```bash
+python3 examples/imu_raw_loop_py.py ./build/libmuto_link_cpp_lib.so /dev/ttyUSB0
+```
+
+## Utilisation en librairie partagée
+
+Le projet produit maintenant une librairie partagee installable avec support de `find_package`.
+
+### Construction et installation
+
+```bash
+cmake -S . -B build -DMUTO_LINK_CPP_BUILD_SHARED=ON -DMUTO_LINK_CPP_BUILD_TESTS=ON
+cmake --build build
+cmake --install build --prefix /tmp/muto_install
+```
+
+### Utilisation depuis un projet tiers
+
+```cmake
+cmake_minimum_required(VERSION 3.16)
+project(client_app LANGUAGES CXX)
+
+find_package(muto_link_cpp REQUIRED)
+
+add_executable(client main.cpp)
+target_link_libraries(client PRIVATE muto_link::muto_link_cpp_lib)
+```
+
+### C API
+
+Une facade C est exposee pour faciliter l'usage via FFI (Python, Rust, Go, ctypes, etc.).
+
+Exemple minimal:
+
+```c
+#include "muto_link/c_api.h"
+
+int main(void) {
+    muto_handle* handle = muto_create_usb("/dev/ttyUSB0", 115200);
+    if (!handle) {
+        return 1;
+    }
+
+    if (muto_open(handle) != 0) {
+        muto_destroy(handle);
+        return 1;
+    }
+
+    muto_imu_angles angles;
+    if (muto_get_imu_angles(handle, &angles) == 0) {
+        (void)angles;
+    }
+
+    muto_close(handle);
+    muto_destroy(handle);
+    return 0;
+}
+```
+
 ## Notes importantes
 
 ### Débits supportés

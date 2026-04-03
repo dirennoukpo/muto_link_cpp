@@ -4,10 +4,24 @@
 #include <memory>
 #include <vector>
 
+#include "muto_link/export.hpp"
 #include "muto_link/protocol.hpp"
 #include "muto_link/transport.hpp"
 
 namespace muto_link {
+
+struct MUTO_LINK_API DriverOptions {
+    double read_timeout_sec = 0.05;
+    int retry_count = 1;
+    bool validate_checksum = true;
+};
+
+struct MUTO_LINK_API ServoState {
+    uint8_t id;
+    int16_t angle_deg;
+    uint16_t speed;
+    bool torque_enabled;
+};
 
 /**
  * @brief High-level driver for Muto baseboard servo control.
@@ -39,7 +53,7 @@ namespace muto_link {
  * driver.close();
  * @endcode
  */
-class Driver {
+class MUTO_LINK_API Driver {
 public:
     /**
      * @brief Construct a new Driver object.
@@ -49,6 +63,7 @@ public:
      *                  The driver takes ownership of the transport.
      */
     explicit Driver(std::unique_ptr<Transport> transport);
+    explicit Driver(std::unique_ptr<Transport> transport, DriverOptions options);
     
     /**
      * @brief Destroy the Driver object.
@@ -128,6 +143,8 @@ public:
      * @throws std::runtime_error if the read operation fails.
      */
     std::vector<uint8_t> readServoAngle(uint8_t servo_id);
+    int16_t readServoAngleDeg(uint8_t servo_id);
+    ServoState readServoState(uint8_t servo_id);
 
     /**
      * @brief Send a low-level write command to the baseboard.
@@ -161,6 +178,8 @@ public:
 protected:
     /** @brief Transport layer for communication with the baseboard. */
     std::unique_ptr<Transport> transport_;
+
+    DriverOptions options_;
 
 private:
     /** @brief Register address for torque control commands. */
