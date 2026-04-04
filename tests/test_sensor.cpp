@@ -247,19 +247,3 @@ int main() {
     test_sensor_short_response();
     return 0;
 }
-        (void)sensor.getImuAngle();
-    } catch (const std::runtime_error&) {
-        thrown = true;
-    }
-    assert(thrown);
-}
-
-int main() {
-    test_conversion_helpers();
-    test_get_imu_angle();
-    test_get_imu_angle_degrees();
-    test_get_raw_imu_data();
-    test_get_imu_physical();
-    test_sensor_short_response();
-    return 0;
-}

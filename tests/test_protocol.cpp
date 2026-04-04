@@ -175,7 +175,3 @@ int main() {
     test_checksum_matches_manual_calculation();
     return 0;
 }
-    test_pack_unpack_uint16();
-    test_checksum_matches_manual_calculation();
-    return 0;
-}

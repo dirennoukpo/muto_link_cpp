@@ -117,12 +117,3 @@ public:
 };
 
 } // namespace test_support
-    std::size_t write_calls{0};
-    std::size_t last_read_size{0};
-    double last_read_timeout{0.0};
-    std::vector<uint8_t> last_write;
-    std::vector<uint8_t> next_read;
-    std::size_t read_cursor{0};
-};
-
-} // namespace test_support
