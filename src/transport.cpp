@@ -1,5 +1,7 @@
 #include "muto_link/transport.hpp"
 
+#include "muto_link/errors.hpp"
+
 #include <cerrno>
 #include <chrono>
 #include <cstring>
@@ -50,8 +52,8 @@ speed_t toPosixBaud(int baud) {
  * @param context Description du contexte de l'erreur
  * @return Exception avec le message d'erreur POSIX concaténé
  */
-std::runtime_error sysError(const std::string& context) {
-    return std::runtime_error(context + ": " + std::strerror(errno));
+TransportError sysError(const std::string& context) {
+    return TransportError(context + ": " + std::strerror(errno));
 }
 
 } // namespace
@@ -181,7 +183,7 @@ void UsbSerial::close() {
  */
 std::size_t UsbSerial::write(const std::vector<uint8_t>& data) {
     if (fd_ < 0) {
-        throw std::runtime_error("UsbSerial write: port is closed");
+        throw TransportError("UsbSerial write: port is closed");
     }
 
     // Boucle jusqu'à ce que tous les octets soient envoyés
@@ -225,7 +227,7 @@ std::size_t UsbSerial::write(const std::vector<uint8_t>& data) {
  */
 std::vector<uint8_t> UsbSerial::read(std::size_t size, double timeout_sec) {
     if (fd_ < 0) {
-        throw std::runtime_error("UsbSerial read: port is closed");
+        throw TransportError("UsbSerial read: port is closed");
     }
 
     if (size == 0) {

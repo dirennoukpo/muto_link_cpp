@@ -2,6 +2,8 @@
 
 #include <stdexcept>
 
+#include "muto_link/errors.hpp"
+
 namespace muto_link {
 
 /**
@@ -10,9 +12,19 @@ namespace muto_link {
  * @param transport Pointeur unique au transport. Ne doit pas être nullptr.
  * @throws std::invalid_argument si transport est nullptr.
  */
-Driver::Driver(std::unique_ptr<Transport> transport) : transport_(std::move(transport)) {
+Driver::Driver(std::unique_ptr<Transport> transport)
+    : Driver(std::move(transport), DriverOptions {}) {}
+
+Driver::Driver(std::unique_ptr<Transport> transport, DriverOptions options)
+    : transport_(std::move(transport)), options_(options) {
     if (!transport_) {
         throw std::invalid_argument("Driver requires a non-null transport");
+    }
+    if (options_.read_timeout_sec <= 0.0) {
+        throw std::invalid_argument("DriverOptions.read_timeout_sec must be > 0");
+    }
+    if (options_.retry_count < 1) {
+        options_.retry_count = 1;
     }
 }
 
@@ -126,6 +138,23 @@ std::vector<uint8_t> Driver::readServoAngle(uint8_t servo_id) {
     return read(kRegServoAngleRead, {servo_id});
 }
 
+int16_t Driver::readServoAngleDeg(uint8_t servo_id) {
+    const auto raw = readServoAngle(servo_id);
+    if (raw.size() < 2) {
+        throw ProtocolError("Driver::readServoAngleDeg response too short");
+    }
+    return static_cast<int16_t>(Protocol::unpackUint16BE({raw[0], raw[1]}));
+}
+
+ServoState Driver::readServoState(uint8_t servo_id) {
+    return ServoState {
+        servo_id,
+        readServoAngleDeg(servo_id),
+        0,
+        true,
+    };
+}
+
 /**
  * @brief Envoie une commande d'écriture bas-niveau.
  * 
@@ -134,7 +163,17 @@ std::vector<uint8_t> Driver::readServoAngle(uint8_t servo_id) {
  */
 void Driver::write(uint8_t address, const std::vector<uint8_t>& data) {
     const auto frame = Protocol::buildFrame(static_cast<uint8_t>(Instruction::Write), address, data);
-    transport_->write(frame);
+    int retries_left = options_.retry_count;
+    while (true) {
+        try {
+            transport_->write(frame);
+            return;
+        } catch (const std::runtime_error& e) {
+            if (--retries_left <= 0) {
+                throw TransportError(std::string("Driver::write failed after retries: ") + e.what());
+            }
+        }
+    }
 }
 
 /**
@@ -154,52 +193,59 @@ void Driver::write(uint8_t address, const std::vector<uint8_t>& data) {
  * @throws std::runtime_error en cas d'erreur de communication
  */
 std::vector<uint8_t> Driver::read(uint8_t address, const std::vector<uint8_t>& data) {
-    // Envoi de la commande de lecture
-    const auto frame = Protocol::buildFrame(static_cast<uint8_t>(Instruction::Read), address, data);
-    transport_->write(frame);
+    int retries_left = options_.retry_count;
+    while (true) {
+        try {
+            const auto frame = Protocol::buildFrame(static_cast<uint8_t>(Instruction::Read), address, data);
+            transport_->write(frame);
 
-    // Réception de l'en-tête (3 octets : 0x55 0x00 LEN)
-    const auto header = transport_->read(3, 1.0);
-    if (header.size() != 3) {
-        throw std::runtime_error("Driver::read failed to read response header");
+            const auto header = transport_->read(3, options_.read_timeout_sec);
+            if (header.size() != 3) {
+                throw TimeoutError("Driver::read failed to read response header");
+            }
+            if (header[0] != Protocol::kHeader1 || header[1] != Protocol::kHeader2) {
+                throw ValidationError("Driver::read invalid response header");
+            }
+
+            const uint8_t frame_len = header[2];
+            if (frame_len < 5) {
+                throw ValidationError("Driver::read invalid frame length");
+            }
+
+            const auto remaining = transport_->read(static_cast<std::size_t>(frame_len) - 3, options_.read_timeout_sec);
+            if (remaining.size() < static_cast<std::size_t>(frame_len) - 3) {
+                throw TimeoutError("Driver::read incomplete response frame");
+            }
+
+            std::vector<uint8_t> full_frame;
+            full_frame.reserve(header.size() + remaining.size());
+            full_frame.insert(full_frame.end(), header.begin(), header.end());
+            full_frame.insert(full_frame.end(), remaining.begin(), remaining.end());
+
+            if (full_frame.size() != frame_len) {
+                throw ValidationError("Driver::read response size does not match LEN");
+            }
+
+            if (full_frame[full_frame.size() - 2] != Protocol::kTail1 ||
+                full_frame[full_frame.size() - 1] != Protocol::kTail2) {
+                throw ValidationError("Driver::read invalid response tail");
+            }
+
+            if (options_.validate_checksum && !Protocol::validateFrame(full_frame)) {
+                throw ProtocolError("Driver::read invalid response checksum");
+            }
+
+            return std::vector<uint8_t>(full_frame.begin() + 5, full_frame.end() - 3);
+        } catch (const Error&) {
+            if (--retries_left <= 0) {
+                throw;
+            }
+        } catch (const std::runtime_error& e) {
+            if (--retries_left <= 0) {
+                throw TransportError(std::string("Driver::read transport failure: ") + e.what());
+            }
+        }
     }
-    if (header[0] != Protocol::kHeader1 || header[1] != Protocol::kHeader2) {
-        throw std::runtime_error("Driver::read invalid response header");
-    }
-
-    // Extraction de la longueur totale et réception du reste
-    const uint8_t frame_len = header[2];
-    if (frame_len < 5) {
-        throw std::runtime_error("Driver::read invalid frame length");
-    }
-
-    const auto remaining = transport_->read(static_cast<std::size_t>(frame_len) - 3, 1.0);
-    if (remaining.size() < static_cast<std::size_t>(frame_len) - 3) {
-        throw std::runtime_error("Driver::read incomplete response frame");
-    }
-
-    // Assemblage de la trame complète
-    std::vector<uint8_t> full_frame;
-    full_frame.reserve(header.size() + remaining.size());
-    full_frame.insert(full_frame.end(), header.begin(), header.end());
-    full_frame.insert(full_frame.end(), remaining.begin(), remaining.end());
-
-    // Vérification cohérence longueur
-    if (full_frame.size() != frame_len) {
-        throw std::runtime_error("Driver::read response size does not match LEN");
-    }
-
-    // Vérification de la queue
-    if (full_frame[full_frame.size() - 2] != Protocol::kTail1 ||
-        full_frame[full_frame.size() - 1] != Protocol::kTail2) {
-        throw std::runtime_error("Driver::read invalid response tail");
-    }
-
-    // Extraction des données utiles (saute en-tête, LEN, INSTR, ADDR et saute CHK, TAIL)
-    // Structure : [0x55][0x00][LEN][INSTR][ADDR][DATA...][CHK][0x00][0xAA]
-    // Début des données : indice 5
-    // Fin des données : size - 3 (avant CHK et TAIL)
-    return std::vector<uint8_t>(full_frame.begin() + 5, full_frame.end() - 3);
 }
 
 } // namespace muto_link

@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "muto_link/export.hpp"
+
 namespace muto_link {
 
 /**
@@ -22,7 +24,7 @@ namespace muto_link {
  * Tous les transports utilisent une interface commune pour permettre
  * l'abstraction et la testabilité.
  */
-class Transport {
+class MUTO_LINK_API Transport {
 public:
     virtual ~Transport() = default;
 
@@ -99,7 +101,7 @@ public:
  * transport->close();
  * @endcode
  */
-class UsbSerial final : public Transport {
+class MUTO_LINK_API UsbSerial final : public Transport {
 public:
     /**
      * @brief Construit un transport série USB/UART.

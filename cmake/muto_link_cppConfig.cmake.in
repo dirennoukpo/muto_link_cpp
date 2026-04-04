@@ -1,0 +1,5 @@
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/muto_link_cppTargets.cmake")
+
+check_required_components(muto_link_cpp)

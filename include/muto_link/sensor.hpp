@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "muto_link/export.hpp"
 #include "muto_link/driver.hpp"
 
 namespace muto_link {
@@ -15,7 +16,7 @@ namespace muto_link {
  * Tous les champs d'angle sont en valeurs brutes (LSB = 0.01°).
  * Utilisez Sensor::toDegrees() pour convertir en degrés.
  */
-struct IMUAngleData {
+struct MUTO_LINK_API IMUAngleData {
     uint16_t roll;              ///< Angle de roulis (Roll) brut, en LSB
     uint16_t pitch;             ///< Angle de tangage (Pitch) brut, en LSB
     uint16_t yaw;               ///< Angle de lacet (Yaw) brut, en LSB
@@ -33,7 +34,7 @@ struct IMUAngleData {
  * - Gyroscope : toDegPerSec() pour °/s
  * - Magnétomètre : aucune conversion fournie actuellement
  */
-struct RawIMUData {
+struct MUTO_LINK_API RawIMUData {
     uint16_t accel_x;           ///< Accélération X brute (LSB)
     uint16_t accel_y;           ///< Accélération Y brute (LSB)
     uint16_t accel_z;           ///< Accélération Z brute (LSB)
@@ -43,6 +44,25 @@ struct RawIMUData {
     uint16_t mag_x;             ///< Champ magnétique X brut (LSB)
     uint16_t mag_y;             ///< Champ magnétique Y brut (LSB)
     uint16_t mag_z;             ///< Champ magnétique Z brut (LSB)
+};
+
+struct MUTO_LINK_API EulerAnglesDeg {
+    float roll;
+    float pitch;
+    float yaw;
+    uint8_t temperature_c;
+};
+
+struct MUTO_LINK_API Imu9AxesPhysical {
+    float accel_x_ms2;
+    float accel_y_ms2;
+    float accel_z_ms2;
+    float gyro_x_dps;
+    float gyro_y_dps;
+    float gyro_z_dps;
+    float mag_x_raw;
+    float mag_y_raw;
+    float mag_z_raw;
 };
 
 /**
@@ -77,7 +97,7 @@ struct RawIMUData {
  * float gyro_z_dps = Sensor::toDegPerSec(raw.gyro_z);
  * @endcode
  */
-class Sensor final : public Driver {
+class MUTO_LINK_API Sensor final : public Driver {
 public:
     using Driver::Driver;
 
@@ -143,6 +163,7 @@ public:
      * @throws std::runtime_error si la lecture échoue.
      */
     IMUAngleData getImuAngle();
+    EulerAnglesDeg getImuAngleDegrees();
 
     /**
      * @brief Lit toutes les données brutes de l'IMU 9-axes.
@@ -157,6 +178,7 @@ public:
      * @throws std::runtime_error si la lecture échoue.
      */
     RawIMUData getRawImuData();
+    Imu9AxesPhysical getImuPhysical();
 
 private:
     static constexpr uint8_t kRegImuAngle = 0x60;      ///< Adresse de registre pour les angles fusionnés
