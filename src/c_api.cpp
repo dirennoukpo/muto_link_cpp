@@ -130,6 +130,18 @@ MUTO_LINK_API int muto_servo_move(muto_handle* handle, uint8_t id, int16_t angle
     }
 }
 
+MUTO_LINK_API int muto_read_servo_angle_deg(muto_handle* handle, uint8_t id, int16_t* out_angle_deg) {
+    if (!handle || !handle->impl.sensor || !out_angle_deg) {
+        return -1;
+    }
+    try {
+        *out_angle_deg = handle->impl.sensor->readServoAngleDeg(id);
+        return 0;
+    } catch (const std::exception& error) {
+        return fail(&handle->impl, error);
+    }
+}
+
 MUTO_LINK_API int muto_get_imu_angles(muto_handle* handle, muto_imu_angles* out) {
     if (!handle || !handle->impl.sensor || !out) {
         return -1;

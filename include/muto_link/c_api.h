@@ -33,6 +33,7 @@ int muto_close(muto_handle* handle);
 int muto_torque_on(muto_handle* handle);
 int muto_torque_off(muto_handle* handle);
 int muto_servo_move(muto_handle* handle, uint8_t id, int16_t angle, uint16_t speed);
+int muto_read_servo_angle_deg(muto_handle* handle, uint8_t id, int16_t* out_angle_deg);
 int muto_get_imu_angles(muto_handle* handle, muto_imu_angles* out);
 int muto_get_raw_imu_data(muto_handle* handle, muto_raw_imu_data* out);
 const char* muto_last_error(muto_handle* handle);
