@@ -56,8 +56,8 @@ MUTO_LINK_API muto_handle* muto_create_usb(const char* port, int baud) {
         auto* handle = new muto_handle;
         handle->impl.transport = std::make_unique<muto_link::UsbSerial>(port ? std::string(port) : std::string{}, baud);
         muto_link::DriverOptions options;
-        options.read_timeout_sec = 0.002;
-        options.retry_count = 1;
+        options.read_timeout_sec = 0.015;  // 15ms timeout to accommodate protocol recovery at startup
+        options.retry_count = 2;           // Retry once on failure for better resilience
         options.validate_checksum = true;
         handle->impl.sensor = std::make_unique<muto_link::Sensor>(std::move(handle->impl.transport), options);
         return handle;
