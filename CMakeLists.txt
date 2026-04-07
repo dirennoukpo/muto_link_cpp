@@ -49,6 +49,9 @@ if(MUTO_LINK_CPP_BUILD_EXAMPLES)
     add_executable(muto_link_cpp_servo_test examples/servo_test.cpp)
     target_link_libraries(muto_link_cpp_servo_test PRIVATE muto_link_cpp_lib)
 
+    add_executable(muto_link_cpp_servo_quickstart examples/servo_quickstart.cpp)
+    target_link_libraries(muto_link_cpp_servo_quickstart PRIVATE muto_link_cpp_lib)
+
     add_executable(muto_link_cpp_imu_raw_loop examples/imu_raw_loop.cpp)
     target_link_libraries(muto_link_cpp_imu_raw_loop PRIVATE muto_link_cpp_lib)
 
