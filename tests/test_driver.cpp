@@ -136,11 +136,17 @@ static void test_read_servo_angle() {
     auto transport = std::make_unique<test_support::FakeTransport>();
     auto* raw = transport.get();
 
-    // Simuler la réponse de la carte : trame Reply avec données [0x12, 0x34]
+    // Simuler la réponse de la carte : trame Reply avec les 18 angles servos
+    // (1 octet signé par servo, servo 7 = index 6).
     raw->next_read = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Reply),
         0x50,  // Registre angle servo
-        {0x12, 0x34}
+        {
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x5A,
+            0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+        }
     );
     Driver driver(std::move(transport));
 
@@ -156,30 +162,63 @@ static void test_read_servo_angle() {
     assert(raw->last_write == expected);
 
     // Vérifier que les données de réponse sont correctes
-    assert(response == std::vector<uint8_t>({0x12, 0x34}));
+    assert(response.size() == 18);
+    assert(response[6] == 0x5A);
 }
 
 /**
  * @brief Test de la lecture d'angle en degrés d'un servo.
  *
- * Teste la méthode readServoAngleDeg() qui convertit automatiquement
- * les données brutes en degrés.
+ * Teste la méthode readServoAngleDeg() qui extrait l'octet du servo cible
+ * depuis les 18 octets de réponse et convertit en degrés.
  */
 static void test_read_servo_angle_deg() {
     auto transport = std::make_unique<test_support::FakeTransport>();
     auto* raw = transport.get();
 
-    // Simuler une réponse avec angle 90° (0x005A en big-endian)
+    // Simuler une réponse 18 servos où le servo 3 vaut +90° (0x7F)
     raw->next_read = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Reply),
         0x50,
-        {0x00, 0x5A}  // 90 en big-endian
+        {
+            0x00, 0x00, 0x7F,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00
+        }
     );
     Driver driver(std::move(transport));
 
     driver.open();
     const auto angle = driver.readServoAngleDeg(3);
     assert(angle == 90);
+}
+
+/**
+ * @brief Test de conversion d'un angle négatif.
+ *
+ * Vérifie qu'un octet protocole négatif est correctement converti en degrés.
+ */
+static void test_read_servo_angle_deg_negative() {
+    auto transport = std::make_unique<test_support::FakeTransport>();
+    auto* raw = transport.get();
+
+    // Servo 5 = -90° en protocole => 0x80 (soit -128 signé)
+    raw->next_read = Protocol::buildFrame(
+        static_cast<uint8_t>(Instruction::Reply),
+        0x50,
+        {
+            0x00, 0x00, 0x00, 0x00, 0x80,
+            0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00
+        }
+    );
+    Driver driver(std::move(transport));
+
+    driver.open();
+    const auto angle = driver.readServoAngleDeg(5);
+    assert(angle == -90);
 }
 
 /**
@@ -192,11 +231,16 @@ static void test_read_servo_state() {
     auto transport = std::make_unique<test_support::FakeTransport>();
     auto* raw = transport.get();
 
-    // Simuler une réponse avec angle 45° (0x002D)
+    // Simuler une réponse 18 servos où le servo 2 vaut ~45° (0x40)
     raw->next_read = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Reply),
         0x50,
-        {0x00, 0x2D}  // 45 en big-endian
+        {
+            0x00, 0x40,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00
+        }
     );
     Driver driver(std::move(transport));
 
@@ -266,6 +310,7 @@ int main() {
     test_servo_move_validation();
     test_read_servo_angle();
     test_read_servo_angle_deg();
+    test_read_servo_angle_deg_negative();
     test_read_servo_state();
     test_low_level_access();
     test_null_transport_rejected();

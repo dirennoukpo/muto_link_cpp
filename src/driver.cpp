@@ -1,5 +1,6 @@
 #include "muto_link/driver.hpp"
 
+#include <cmath>
 #include <stdexcept>
 
 #include "muto_link/errors.hpp"
@@ -140,10 +141,19 @@ std::vector<uint8_t> Driver::readServoAngle(uint8_t servo_id) {
 
 int16_t Driver::readServoAngleDeg(uint8_t servo_id) {
     const auto raw = readServoAngle(servo_id);
-    if (raw.size() < 2) {
-        throw ProtocolError("Driver::readServoAngleDeg response too short");
+    if (raw.size() < 18) {
+        throw ProtocolError("Driver::readServoAngleDeg expected 18 servo bytes in response");
     }
-    return static_cast<int16_t>(Protocol::unpackUint16BE({raw[0], raw[1]}));
+
+    const uint8_t angle_byte = raw[static_cast<std::size_t>(servo_id - 1)];
+    const int16_t protocol_angle = (angle_byte > 127)
+        ? static_cast<int16_t>(angle_byte) - 256
+        : static_cast<int16_t>(angle_byte);
+
+    const double angle_deg = (protocol_angle < 0)
+        ? (static_cast<double>(protocol_angle) / 128.0) * 90.0
+        : (static_cast<double>(protocol_angle) / 127.0) * 90.0;
+    return static_cast<int16_t>(std::lround(angle_deg));
 }
 
 ServoState Driver::readServoState(uint8_t servo_id) {

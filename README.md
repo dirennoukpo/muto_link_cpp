@@ -144,8 +144,9 @@ int main() {
         // Déplacement du servo 5 à 90° avec vitesse 1000
         driver.servoMove(5, 90, 1000);
 
-        // Lecture de l'angle actuel
-        auto angle_data = driver.readServoAngle(5);
+        // Lecture de l'angle actuel (valeur parsee en degres)
+        auto angle_deg = driver.readServoAngleDeg(5);
+        std::cout << "Servo 5 angle: " << angle_deg << "°" << std::endl;
 
         // Fermeture
         driver.close();
