@@ -1,4 +1,4 @@
-#include <cstdint>
+ #include <cstdint>
 #include <memory>
 #include <string>
 
@@ -55,7 +55,11 @@ MUTO_LINK_API muto_handle* muto_create_usb(const char* port, int baud) {
     try {
         auto* handle = new muto_handle;
         handle->impl.transport = std::make_unique<muto_link::UsbSerial>(port ? std::string(port) : std::string{}, baud);
-        handle->impl.sensor = std::make_unique<muto_link::Sensor>(std::move(handle->impl.transport));
+        muto_link::DriverOptions options;
+        options.read_timeout_sec = 0.002;
+        options.retry_count = 1;
+        options.validate_checksum = true;
+        handle->impl.sensor = std::make_unique<muto_link::Sensor>(std::move(handle->impl.transport), options);
         return handle;
     } catch (...) {
         return nullptr;
