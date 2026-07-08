@@ -79,6 +79,7 @@ muto_link_cpp/
 │   ├── protocol.md           The definitive wire-protocol reference
 │   ├── getting-started.md    Step-by-step first build & first program
 │   ├── bindings.md           Using the C API from other languages
+│   ├── documentation.md      Build, view & deploy this documentation
 │   └── Doxyfile              Doxygen configuration
 ├── CMakeLists.txt          Build, tests, examples, install, docs target
 ├── CONTRIBUTING.md         How to build, test, and contribute
@@ -325,7 +326,22 @@ python3 examples/imu_raw_loop_py.py ./build/libmuto_link_cpp_lib.so /dev/ttyUSB0
 ## Generating the API documentation (Doxygen)
 
 Every public class, method, struct, and the C API is documented with Doxygen
-comments. Generate the browsable HTML reference with either method:
+comments. The full step-by-step guide — installing tools, generating, viewing,
+and **deploying to GitHub Pages** — is in
+[docs/documentation.md](docs/documentation.md). The short version:
+
+**1. Install the tools** (Doxygen required; Graphviz optional, for diagrams):
+
+```bash
+# Debian / Ubuntu / WSL
+sudo apt-get update && sudo apt-get install -y doxygen graphviz
+# Fedora:  sudo dnf install -y doxygen graphviz
+# Arch:    sudo pacman -S doxygen graphviz
+# macOS:   brew install doxygen graphviz
+# Windows: winget install DimitriVanHeesch.Doxygen Graphviz.Graphviz
+```
+
+**2. Generate** the browsable HTML reference (output in `docs/api/html/`):
 
 ```bash
 # Directly (run from the repository root)
@@ -337,7 +353,14 @@ cmake -S . -B build -DMUTO_LINK_CPP_BUILD_DOCS=ON
 cmake --build build --target docs
 ```
 
-Graphviz (`dot`) is optional but enables class/collaboration diagrams.
+**3. View** it — open `docs/api/html/index.html`, or serve it:
+`python3 -m http.server 8000 --directory docs/api/html`.
+
+**Deploy:** pushing to `main` triggers
+[.github/workflows/docs.yml](.github/workflows/docs.yml), which publishes the
+site to GitHub Pages at `https://<owner>.github.io/muto_link_cpp/`. See
+[docs/documentation.md](docs/documentation.md) for enabling Pages and
+troubleshooting (including the "account locked / billing" case).
 
 ---
 
@@ -428,6 +451,7 @@ try {
 | [docs/architecture.md](docs/architecture.md) | Understand how the layers fit together |
 | [docs/protocol.md](docs/protocol.md) | Learn (or reimplement) the wire protocol |
 | [docs/bindings.md](docs/bindings.md) | Use the library from Python / Rust / Go |
+| [docs/documentation.md](docs/documentation.md) | Install tools, build, view, and deploy the docs |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Add a feature or fix a bug |
 | [CHANGELOG.md](CHANGELOG.md) | See what changed between versions |
 | Doxygen HTML (`docs/api/html`) | Browse the full API reference |
