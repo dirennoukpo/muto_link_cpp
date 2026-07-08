@@ -1,167 +1,207 @@
 # MUTO Link C++
 
-Bibliothèque C++ pour la communication et le contrôle du robot **MUTO-rs** via liaison série. Cette bibliothèque offre une interface haut-niveau complète pour :
+![C++17](https://img.shields.io/badge/C%2B%2B-17-blue.svg)
+![CMake](https://img.shields.io/badge/CMake-%E2%89%A5%203.16-064F8C.svg)
+![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-lightgrey.svg)
+![Type](https://img.shields.io/badge/library-shared%20(.so)-green.svg)
 
-- 🎮 **Contrôle des servomoteurs** : activation/désactivation du couple, positionnement précis avec contrôle de vitesse
-- 📊 **Gestion de l'IMU** : lecture des angles d'Euler (Roll/Pitch/Yaw) et des données brutes 9-axes (accélération, gyroscope, magnétomètre)
-- 🔌 **Communication série** : gestion transparente du port USB/UART avec protocole propriétaire
+A modern **C++17 library for talking to the MUTO-rs robot** (by
+[TEKBOT Robotics](#author), Bénin) over a USB/UART serial link. It gives you a
+clean, high-level API to drive the robot's servos and read its inertial sensor,
+plus a stable C ABI so you can call it from Python, Rust, Go, and other
+languages.
 
-## Table des matières
+- 🎮 **Servo control** — enable/disable torque, position 18 servos precisely with speed control, read back angles.
+- 📊 **IMU telemetry** — fused Euler angles (roll/pitch/yaw) + temperature, and full raw 9-axis data (accelerometer, gyroscope, magnetometer) with ready-made unit conversions.
+- 🔌 **Serial link** — robust framed protocol with checksums, timeouts, and retries over a POSIX serial port.
+- 🧩 **Embeddable** — installable shared library with `find_package()` support and a C API for FFI.
 
-- [Caractéristiques](#caractéristiques)
-- [Architecture](#architecture)
-- [Installation](#installation)
-- [Utilisation rapide](#utilisation-rapide)
-- [Exemples détaillés](#exemples-détaillés)
-- [Documentation API](#documentation-api)
-- [Build et tests](#build-et-tests)
+---
 
-## Caractéristiques
+## Table of contents
 
-### Pour les servomoteurs
-- ✅ Activation/désactivation du couple sur tous les servos
-- ✅ Déplacement vers un angle cible (-90° à +90°) avec contrôle de vitesse
-- ✅ Lecture de la position actuelle d'un servo
-- ✅ Accès bas-niveau aux registres pour cas avancés
-- ✅ Support de 18 servos numérotés 1-18
+- [Why this library](#why-this-library)
+- [Repository layout](#repository-layout)
+- [Architecture at a glance](#architecture-at-a-glance)
+- [Requirements](#requirements)
+- [Build, test, install](#build-test-install)
+- [Quick start](#quick-start)
+- [Using it in your own project](#using-it-in-your-own-project)
+- [Calling from other languages](#calling-from-other-languages-c-api)
+- [Examples](#examples)
+- [Generating the API documentation](#generating-the-api-documentation-doxygen)
+- [Reference tables](#reference-tables)
+- [Error handling](#error-handling)
+- [Platform support](#platform-support)
+- [Documentation map](#documentation-map)
+- [License](#license)
+- [Author](#author)
+- [Contributing](#contributing)
 
-### Pour l'IMU
-- ✅ Lecture des angles d'Euler (Roll, Pitch, Yaw) fusionnés
-- ✅ Lecture des données brutes complètes 9-axes
-- ✅ Facteurs d'échelle pré-configurés pour conversions immédates
-- ✅ Accélération en m/s² ou G
-- ✅ Vitesse angulaire en °/s
-- ✅ Température intégrée
+---
 
-### Infrastructure
-- ✅ Couche de transport modulable et testable
-- ✅ Protocole robuste avec checksum et validation de trames
-- ✅ Gestion automatique des ressources (RAII)
-- ✅ Excellente gestion d'erreurs
-- ✅ C++17 compliant
+## Why this library
 
-## Architecture
-
-La bibliothèque est organisée en 4 couches :
-
-```
-┌─────────────────────────────────────┐
-│  Application (Sensor / Driver)      │  Haut niveau : servos et IMU
-├─────────────────────────────────────┤
-│  Driver                             │  Ordonnancer de commandes
-├─────────────────────────────────────┤
-│  Protocol                           │  Construction/validation de trames
-├─────────────────────────────────────┤
-│  Transport (UsbSerial)              │  Communication série brute
-└─────────────────────────────────────┘
-```
-
-### Composants principaux
-
-#### `Transport`
-Interface abstraite pour la communication série. Implémentée par `UsbSerial` qui gère :
-- Ouverture/fermeture du port
-- Configuration de la liaison (débit, bits, parité)
-- Lecture/écriture non-bloquante avec timeout
-- Utilisation d'API POSIX standards
-
-#### `Protocol`
-Gestion du protocole MUTO avec format de trame :
-```
-[0x55][0x00] [LEN] [INSTR] [ADDR] [DATA...] [CHK] [0x00][0xAA]
-   EN-TÊTE          <- PAYLOAD ->         CHK        QUEUE
-```
-Offre : construction de trames, calcul de checksum, validation.
-
-#### `Driver`
-Pilote haut-niveau pour servomoteurs. Fournit :
-- `open()` / `close()` : gestion de la connexion
-- `torqueOn()` / `torqueOff()` : contrôle du couple
-- `servoMove(id, angle, speed)` : déplacement de servo
-- `readServoAngle(id)` : lecture d'angle
-- `read()` / `write()` : accès bas-niveau
-
-#### `Sensor`
-Extension du `Driver` pour l'IMU. Ajoute :
-- `getImuAngle()` : angles d'Euler + température
-- `getRawImuData()` : données 9-axes brutes
-- Fonctions de conversion : `toDegrees()`, `toMs2()`, `toDegPerSec()`
-
-## Installation
-
-### Pré-requis
-- CMake >= 3.16
-- Compilateur C++17 (g++, clang, MSVC ≥ 2017)
-- Linux/macOS/Windows
-
-### Build
-
-```bash
-# Cloner le repositoire
-git clone <url_du_repo>
-cd muto_link_cpp
-
-# Créer un répertoire build
-mkdir build && cd build
-
-# Configurer et compiler
-cmake ..
-cmake --build .
-
-# Tests (optionnel)
-ctest
-
-# Installation (optionnel)
-cmake --install .
-```
-
-### Options CMake
-```bash
-cmake -DMUTO_LINK_CPP_BUILD_TESTS=ON -DMUTO_LINK_CPP_BUILD_EXAMPLES=ON ..
-```
-
-## Utilisation rapide
-
-### Contrôle des servomoteurs
+Talking to the MUTO-rs board means speaking its serial framing protocol: build
+a frame with the right header, length, instruction, register address, payload,
+and checksum; send it; then read and validate the reply. This library does all
+of that for you and exposes intent-level calls such as:
 
 ```cpp
+driver.servoMove(5, 90, 1000);      // move servo 5 to +90°
+auto angles = sensor.getImuAngleDegrees();   // roll / pitch / yaw in degrees
+```
+
+It is designed to be **testable** (the transport is injected, so the logic is
+unit-tested without hardware) and **portable across languages** (a thin C ABI
+wraps the C++ core).
+
+---
+
+## Repository layout
+
+```
+muto_link_cpp/
+├── include/muto_link/      Public headers (the API surface)
+│   ├── transport.hpp         Serial transport interface + UsbSerial
+│   ├── protocol.hpp          Frame format, checksum, (de)serialization
+│   ├── driver.hpp            High-level servo Driver + DriverOptions
+│   ├── sensor.hpp            IMU Sensor (extends Driver) + data structs
+│   ├── errors.hpp            Typed exception hierarchy
+│   ├── export.hpp            MUTO_LINK_API visibility macro
+│   └── c_api.h               Stable C ABI for FFI
+├── src/                    Implementations (.cpp)
+├── examples/               Runnable demos (C++, dlopen loader, Python)
+├── tests/                  Unit tests (plain assertions, run via CTest)
+├── cmake/                  Package-config template for find_package()
+├── docs/                   Guides + Doxygen configuration
+│   ├── architecture.md       The 4-layer design, in depth
+│   ├── protocol.md           The definitive wire-protocol reference
+│   ├── getting-started.md    Step-by-step first build & first program
+│   ├── bindings.md           Using the C API from other languages
+│   └── Doxyfile              Doxygen configuration
+├── CMakeLists.txt          Build, tests, examples, install, docs target
+├── CONTRIBUTING.md         How to build, test, and contribute
+├── CHANGELOG.md            Release notes
+└── README.md               This file
+```
+
+---
+
+## Architecture at a glance
+
+The library is layered; each layer depends only on the one below it. See
+[docs/architecture.md](docs/architecture.md) for the full walk-through.
+
+```
+┌──────────────────────────────────────────────┐
+│  Sensor    IMU reads + unit conversions       │  (extends Driver)
+├──────────────────────────────────────────────┤
+│  Driver    Servo commands, retries, parsing   │
+├──────────────────────────────────────────────┤
+│  Protocol  Frame building / validation        │  (stateless helpers)
+├──────────────────────────────────────────────┤
+│  Transport Raw serial I/O (UsbSerial)         │  (POSIX termios/select)
+└──────────────────────────────────────────────┘
+```
+
+| Responsibility | Class | Files |
+| --- | --- | --- |
+| Move bytes over the serial line | `UsbSerial` (impl. of `Transport`) | [transport.hpp](include/muto_link/transport.hpp) · [transport.cpp](src/transport.cpp) |
+| Build & validate protocol frames | `Protocol` | [protocol.hpp](include/muto_link/protocol.hpp) · [protocol.cpp](src/protocol.cpp) |
+| Servo control | `Driver` | [driver.hpp](include/muto_link/driver.hpp) · [driver.cpp](src/driver.cpp) |
+| IMU access | `Sensor` | [sensor.hpp](include/muto_link/sensor.hpp) · [sensor.cpp](src/sensor.cpp) |
+| Error types | `Error` and subclasses | [errors.hpp](include/muto_link/errors.hpp) |
+| C ABI for FFI | `muto_*` functions | [c_api.h](include/muto_link/c_api.h) · [c_api.cpp](src/c_api.cpp) |
+
+**Key design choice — dependency injection:** `Driver`/`Sensor` take a
+`std::unique_ptr<Transport>`. In production you inject a `UsbSerial`; in tests
+you inject a `FakeTransport` ([tests/test_support.hpp](tests/test_support.hpp))
+that scripts canned replies. That is what makes the whole stack unit-testable
+without a robot attached.
+
+---
+
+## Requirements
+
+- **CMake** ≥ 3.16
+- A **C++17** compiler (GCC, Clang, or MSVC ≥ 2017)
+- **Linux** or **macOS** (the serial transport is POSIX-only — see
+  [Platform support](#platform-support))
+- Optional: **Doxygen** + **Graphviz** to build the HTML API reference
+
+---
+
+## Build, test, install
+
+```bash
+# 1. Configure and build
+cmake -S . -B build
+cmake --build build
+
+# 2. Run the unit tests
+ctest --test-dir build --output-on-failure
+
+# 3. (Optional) Install the shared library, headers and CMake package
+cmake --install build --prefix /your/install/prefix
+```
+
+### CMake options
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `MUTO_LINK_CPP_BUILD_TESTS` | `ON` | Build and register the unit tests |
+| `MUTO_LINK_CPP_BUILD_EXAMPLES` | `ON` | Build the example programs |
+| `MUTO_LINK_CPP_BUILD_DOCS` | `OFF` | Add a `docs` target that runs Doxygen |
+
+```bash
+cmake -S . -B build -DMUTO_LINK_CPP_BUILD_TESTS=ON -DMUTO_LINK_CPP_BUILD_EXAMPLES=ON
+```
+
+The build produces a shared library target `muto_link_cpp_lib`, aliased as
+`muto_link::muto_link_cpp_lib`.
+
+> New to the project? Follow [docs/getting-started.md](docs/getting-started.md)
+> for serial-port permissions (the `dialout` group), port identification, and a
+> complete first program.
+
+---
+
+## Quick start
+
+### Drive a servo
+
+```cpp
+#include <iostream>
 #include <memory>
 #include "muto_link/driver.hpp"
 #include "muto_link/transport.hpp"
 
 int main() {
     try {
-        // Initialisation du transport et du driver
         auto transport = std::make_unique<muto_link::UsbSerial>("/dev/ttyUSB0", 115200);
         muto_link::Driver driver(std::move(transport));
 
-        // Connexion à la carte MUTO
         driver.open();
+        driver.torqueOn();                    // enable torque on all servos
+        driver.servoMove(5, 90, 1000);        // servo 5 -> +90° at speed 1000
 
-        // Activation du couple sur tous les servos
-        driver.torqueOn();
+        int16_t angle = driver.readServoAngleDeg(5);
+        std::cout << "Servo 5 angle: " << angle << " deg\n";
 
-        // Déplacement du servo 5 à 90° avec vitesse 1000
-        driver.servoMove(5, 90, 1000);
-
-        // Lecture de l'angle actuel (valeur parsee en degres)
-        auto angle_deg = driver.readServoAngleDeg(5);
-        std::cout << "Servo 5 angle: " << angle_deg << "°" << std::endl;
-
-        // Fermeture
         driver.close();
         return 0;
-
     } catch (const std::exception& e) {
-        std::cerr << "Erreur : " << e.what() << std::endl;
+        std::cerr << "Error: " << e.what() << '\n';
         return 1;
     }
 }
 ```
 
-### Lecture de l'IMU
+### Read the IMU
 
 ```cpp
+#include <iostream>
 #include <memory>
 #include "muto_link/sensor.hpp"
 #include "muto_link/transport.hpp"
@@ -170,188 +210,40 @@ int main() {
     try {
         auto transport = std::make_unique<muto_link::UsbSerial>("/dev/ttyUSB0");
         muto_link::Sensor sensor(std::move(transport));
-
         sensor.open();
 
-        // Lire les angles d'Euler
-        auto angles = sensor.getImuAngle();
-        float roll_deg = muto_link::Sensor::toDegrees(angles.roll);
-        float pitch_deg = muto_link::Sensor::toDegrees(angles.pitch);
-        float yaw_deg = muto_link::Sensor::toDegrees(angles.yaw);
-        int temp = static_cast<int>(angles.temperature);
+        // Fused orientation, already in degrees:
+        auto a = sensor.getImuAngleDegrees();
+        std::cout << "Roll " << a.roll << "°, Pitch " << a.pitch
+                  << "°, Yaw " << a.yaw << "°, Temp " << int(a.temperature_c) << "°C\n";
 
-        std::cout << "Roll: " << roll_deg << "°, Pitch: " << pitch_deg 
-                  << "°, Yaw: " << yaw_deg << "°, Temp: " << temp << "°C" << std::endl;
-
-        // Lire les données brutes 9-axes
+        // Raw 9-axis data + manual conversion:
         auto raw = sensor.getRawImuData();
-        float accel_x = muto_link::Sensor::toMs2(raw.accel_x);
-        float gyro_z = muto_link::Sensor::toDegPerSec(raw.gyro_z);
-
-        std::cout << "Accel X: " << accel_x << " m/s², Gyro Z: " << gyro_z << " °/s" << std::endl;
+        std::cout << "Accel X: " << muto_link::Sensor::toMs2(raw.accel_x) << " m/s²\n";
+        std::cout << "Gyro  Z: " << muto_link::Sensor::toDegPerSec(raw.gyro_z) << " °/s\n";
 
         sensor.close();
         return 0;
-
     } catch (const std::exception& e) {
-        std::cerr << "Erreur : " << e.what() << std::endl;
+        std::cerr << "Error: " << e.what() << '\n';
         return 1;
     }
 }
 ```
 
-## Exemples détaillés
-
-### Boucle de contrôle servos
-
-```cpp
-#include <chrono>
-#include <thread>
-#include "muto_link/driver.hpp"
-#include "muto_link/transport.hpp"
-
-void servo_control_loop() {
-    auto transport = std::make_unique<muto_link::UsbSerial>("/dev/ttyUSB0");
-    muto_link::Driver driver(std::move(transport));
-    
-    driver.open();
-    driver.torqueOn();
-    
-    // Boucle 1 : déplacer les servos 1-5 de -90° à +90°
-    for (int angle = -90; angle <= 90; angle += 10) {
-        for (uint8_t servo_id = 1; servo_id <= 5; ++servo_id) {
-            driver.servoMove(servo_id, angle, 1000);
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    }
-    
-    driver.close();
-}
-```
-
-### Télémétrie IMU continue
-
-```cpp
-#include <atomic>
-#include <csignal>
-#include <iostream>
-#include <iomanip>
-#include "muto_link/sensor.hpp"
-#include "muto_link/transport.hpp"
-
-std::atomic<bool> g_running{true};
-
-void signal_handler(int) {
-    g_running = false;
-}
-
-void telemetry_loop() {
-    std::signal(SIGINT, signal_handler);
-    
-    auto transport = std::make_unique<muto_link::UsbSerial>("/dev/ttyUSB0");
-    muto_link::Sensor sensor(std::move(transport));
-    
-    sensor.open();
-    std::cout << std::fixed << std::setprecision(2);
-    
-    while (g_running) {
-        auto angles = sensor.getImuAngle();
-        auto raw = sensor.getRawImuData();
-        
-        std::cout << "\rRoll: " << std::setw(7) << muto_link::Sensor::toDegrees(angles.roll)
-                  << "° | Accel X: " << std::setw(7) << muto_link::Sensor::toMs2(raw.accel_x)
-                  << " m/s² | Gyro Z: " << std::setw(7) << muto_link::Sensor::toDegPerSec(raw.gyro_z)
-                  << " °/s" << std::flush;
-        
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    }
-    
-    sensor.close();
-    std::cout << "\nFin de la télémétrie" << std::endl;
-}
-```
-
-## Documentation API
-
-### Transport
-- `Transport::open()` : ouvre la connexion
-- `Transport::close()` : ferme la connexion
-- `Transport::write(data)` : envoie des octets
-- `Transport::read(size, timeout)` : reçoit des octets
-
-### Protocol
-- `Protocol::buildFrame(instr, addr, data)` : crée une trame
-- `Protocol::checksum(payload)` : calcule le checksum
-- `Protocol::validateFrame(frame)` : valide une trame reçue
-- `Protocol::packUint16BE(value)` : encode en big-endian
-- `Protocol::unpackUint16BE(bytes)` : décode depuis big-endian
-
-### Driver
-- `Driver::open()` / `Driver::close()` : gestion connexion
-- `Driver::torqueOn()` / `Driver::torqueOff()` : contrôle couple
-- `Driver::servoMove(id, angle, speed)` : déplacement servo
-- `Driver::readServoAngle(id)` : lecture d'angle
-- `Driver::write(addr, data)` / `Driver::read(addr, data)` : accès bas-niveau
-
-### Sensor
-- `Sensor::getImuAngle()` : angles d'Euler + température
-- `Sensor::getRawImuData()` : données brutes 9-axes
-- `Sensor::toDegrees(raw)` : conversion angle (°)
-- `Sensor::toMs2(raw)` : conversion accélération (m/s²)
-- `Sensor::toDegPerSec(raw)` : conversion vitesse angulaire (°/s)
-
-## Build et tests
-
-### Compiler les exemples
+Compile against the build tree:
 
 ```bash
-cd build
-cmake --build . --target muto_link_cpp_servo_test
-./examples/muto_link_cpp_servo_test /dev/ttyUSB0
-
-cmake --build . --target muto_link_cpp_imu_raw_loop
-./examples/muto_link_cpp_imu_raw_loop /dev/ttyUSB0
+g++ -std=c++17 my_app.cpp -Iinclude -Lbuild -lmuto_link_cpp_lib \
+    -Wl,-rpath,build -o my_app
+./my_app
 ```
 
-### Lancer les tests
+---
 
-```bash
-cd build
-ctest --verbose
+## Using it in your own project
 
-# Ou individuellement
-./test_protocol
-./test_driver
-./test_sensor
-```
-
-### Exemple charge dynamiquement la librairie
-
-```bash
-cmake --build build --target muto_link_cpp_imu_raw_loop_loader
-./build/muto_link_cpp_imu_raw_loop_loader ./build/libmuto_link_cpp_lib.so /dev/ttyUSB0
-```
-
-### Exemple Python via ctypes
-
-```bash
-python3 examples/imu_raw_loop_py.py ./build/libmuto_link_cpp_lib.so /dev/ttyUSB0
-```
-
-## Utilisation en librairie partagée
-
-Le projet produit maintenant une librairie partagee installable avec support de `find_package`.
-
-### Construction et installation
-
-```bash
-cmake -S . -B build -DMUTO_LINK_CPP_BUILD_SHARED=ON -DMUTO_LINK_CPP_BUILD_TESTS=ON
-cmake --build build
-cmake --install build --prefix /tmp/muto_install
-```
-
-### Utilisation depuis un projet tiers
+After `cmake --install`, consume the library from any CMake project:
 
 ```cmake
 cmake_minimum_required(VERSION 3.16)
@@ -363,67 +255,196 @@ add_executable(client main.cpp)
 target_link_libraries(client PRIVATE muto_link::muto_link_cpp_lib)
 ```
 
-### C API
+If you installed to a custom prefix, point CMake at it with
+`-DCMAKE_PREFIX_PATH=/your/install/prefix`.
 
-Une facade C est exposee pour faciliter l'usage via FFI (Python, Rust, Go, ctypes, etc.).
+---
 
-Exemple minimal:
+## Calling from other languages (C API)
+
+A flat `extern "C"` surface ([c_api.h](include/muto_link/c_api.h)) wraps the C++
+core behind an opaque handle, so any language with C FFI can use it. Every
+`int`-returning function returns `0` on success and `-1` on failure; after a
+failure, call `muto_last_error()` for a message.
 
 ```c
+#include <stdio.h>
 #include "muto_link/c_api.h"
 
 int main(void) {
-    muto_handle* handle = muto_create_usb("/dev/ttyUSB0", 115200);
-    if (!handle) {
-        return 1;
-    }
+    muto_handle* h = muto_create_usb("/dev/ttyUSB0", 115200);
+    if (!h) return 1;
 
-    if (muto_open(handle) != 0) {
-        muto_destroy(handle);
-        return 1;
-    }
+    if (muto_open(h) != 0) { muto_destroy(h); return 1; }
 
     muto_imu_angles angles;
-    if (muto_get_imu_angles(handle, &angles) == 0) {
-        (void)angles;
-    }
+    if (muto_get_imu_angles(h, &angles) == 0)
+        printf("roll=%.2f pitch=%.2f yaw=%.2f\n", angles.roll, angles.pitch, angles.yaw);
+    else
+        fprintf(stderr, "%s\n", muto_last_error(h));
 
-    muto_close(handle);
-    muto_destroy(handle);
+    muto_close(h);
+    muto_destroy(h);
     return 0;
 }
 ```
 
-## Notes importantes
+There is a ready-to-run **Python** client
+([examples/imu_raw_loop_py.py](examples/imu_raw_loop_py.py)) and a **runtime
+`dlopen`** loader ([examples/imu_raw_loop_loader.cpp](examples/imu_raw_loop_loader.cpp)).
+See [docs/bindings.md](docs/bindings.md) for Python, Rust, and Go guidance.
 
-### Débits supportés
-- 9600, 19200, 38400, 57600, **115200** (par défaut), 230400, 460800
+---
 
-### Plages d'angles servo
-- **Utilisateur** : -90° à +90°
-- **Protocole** : -128 à +127 (auto-conversion)
+## Examples
 
-### Facteurs d'échelle IMU
-- **Accélération** : 1G = 8192 LSB (±4G full-scale)
-- **Gyroscope** : 1°/s = 16.4 LSB (±2000°/s full-scale)
-- **Angles** : 1° = 100 LSB
+Built when `MUTO_LINK_CPP_BUILD_EXAMPLES=ON`. Each accepts the serial port as
+its first argument (default `/dev/ttyUSB0`).
 
-### Gestion d'erreurs
-Toutes les opérations peuvent lever `std::runtime_error` ou `std::invalid_argument`. Encapsulez-les dans des try/catch.
+| Example | Executable | What it does |
+| --- | --- | --- |
+| [servo_quickstart.cpp](examples/servo_quickstart.cpp) | `muto_link_cpp_servo_quickstart` | Minimal: move one servo and read it back |
+| [servo_test.cpp](examples/servo_test.cpp) | `muto_link_cpp_servo_test` | Sweep servos 1–5 to +90° |
+| [imu_raw_loop.cpp](examples/imu_raw_loop.cpp) | `muto_link_cpp_imu_raw_loop` | Continuous IMU telemetry (C++ API) |
+| [imu_raw_loop_loader.cpp](examples/imu_raw_loop_loader.cpp) | `muto_link_cpp_imu_raw_loop_loader` | Same, but loads the `.so` at runtime via `dlopen` + the C API |
+| [imu_raw_loop_py.py](examples/imu_raw_loop_py.py) | — | Same telemetry from Python via `ctypes` |
 
-### Support plateforme
-- ✅ Linux (testé)
-- ✅ macOS (supposé fonctionne)
-- ⚠️ Windows (API POSIX manquante, adaptation nécessaire)
+```bash
+# C++ IMU telemetry
+./build/muto_link_cpp_imu_raw_loop /dev/ttyUSB0
 
-## Licence
+# dlopen loader (library path first, then port)
+./build/muto_link_cpp_imu_raw_loop_loader ./build/libmuto_link_cpp_lib.so /dev/ttyUSB0
 
-À définir
+# Python client (library path first, then port)
+python3 examples/imu_raw_loop_py.py ./build/libmuto_link_cpp_lib.so /dev/ttyUSB0
+```
 
-## Auteur
+---
 
-TEKBOT Robotics, Bénin
+## Generating the API documentation (Doxygen)
 
-## Contribuer
+Every public class, method, struct, and the C API is documented with Doxygen
+comments. Generate the browsable HTML reference with either method:
 
-Les contributions sont bienvenues ! N'hésitez pas à soumettre des issues ou des pull requests.
+```bash
+# Directly (run from the repository root)
+doxygen docs/Doxyfile
+# → open docs/api/html/index.html
+
+# Or through CMake
+cmake -S . -B build -DMUTO_LINK_CPP_BUILD_DOCS=ON
+cmake --build build --target docs
+```
+
+Graphviz (`dot`) is optional but enables class/collaboration diagrams.
+
+---
+
+## Reference tables
+
+### Register map
+
+| Register | Address | Purpose |
+| --- | --- | --- |
+| Torque ON | `0x26` | Enable torque on all servos |
+| Torque OFF | `0x27` | Disable torque |
+| Servo position | `0x40` | Move a servo (`[id, angle, speed_hi, speed_lo]`) |
+| Servo angle read | `0x50` | Read servo angles (18-byte reply) |
+| IMU fused angles | `0x60` | Roll/pitch/yaw + temperature (7-byte reply) |
+| IMU raw 9-axis | `0x61` | Accel/gyro/mag (18-byte reply) |
+
+### Servo angles
+
+- **User range:** −90° … +90° (values outside are clamped).
+- **On the wire:** signed 8-bit (−128 … +127); the library converts both ways.
+
+### IMU scale factors
+
+| Quantity | Scale | Full scale |
+| --- | --- | --- |
+| Angle | 1° = 100 LSB | — |
+| Acceleration | 1 G = 8192 LSB | ±4 G |
+| Angular rate | 1 °/s = 16.4 LSB | ±2000 °/s |
+| Gravity constant | 9.80665 m/s² | — |
+
+Magnetometer values are returned raw (no physical conversion is defined).
+
+### Supported baud rates
+
+`9600`, `19200`, `38400`, `57600`, **`115200`** (default), `230400`, `460800`.
+
+For the complete, reimplement-it-yourself wire specification (frame anatomy,
+worked checksum example, byte-by-byte IMU layouts), see
+[docs/protocol.md](docs/protocol.md).
+
+---
+
+## Error handling
+
+The library throws a small, typed exception hierarchy (see
+[errors.hpp](include/muto_link/errors.hpp)):
+
+```
+std::runtime_error
+  └── muto_link::Error
+        ├── TransportError  ──► TimeoutError
+        └── ProtocolError   ──► ValidationError
+```
+
+Catch at the precision you need; argument mistakes (e.g. an out-of-range servo
+id) surface as `std::invalid_argument`, so catching `std::exception` covers
+everything:
+
+```cpp
+try {
+    driver.servoMove(5, 90, 1000);
+} catch (const muto_link::TimeoutError& e) {
+    // board did not answer in time
+} catch (const muto_link::Error& e) {
+    // any other library error
+} catch (const std::exception& e) {
+    // e.g. invalid servo id
+}
+```
+
+---
+
+## Platform support
+
+| Platform | Status |
+| --- | --- |
+| Linux | ✅ Tested |
+| macOS | ✅ Expected to work (POSIX serial API) |
+| Windows | ⚠️ Not supported yet — `UsbSerial` uses POSIX `termios`/`select`. The upper layers are portable; a Windows transport (Win32 `COM` API) would be needed. |
+
+---
+
+## Documentation map
+
+| Document | Read it when you want to… |
+| --- | --- |
+| [docs/getting-started.md](docs/getting-started.md) | Build for the first time and run a first program |
+| [docs/architecture.md](docs/architecture.md) | Understand how the layers fit together |
+| [docs/protocol.md](docs/protocol.md) | Learn (or reimplement) the wire protocol |
+| [docs/bindings.md](docs/bindings.md) | Use the library from Python / Rust / Go |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Add a feature or fix a bug |
+| [CHANGELOG.md](CHANGELOG.md) | See what changed between versions |
+| Doxygen HTML (`docs/api/html`) | Browse the full API reference |
+
+---
+
+## License
+
+To be defined by the project owners. Until a license file is added, treat this
+code as "all rights reserved" by the author below and ask before redistributing.
+
+## Author
+
+**TEKBOT Robotics**, Bénin.
+
+## Contributing
+
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) for the
+build/test workflow and the coding conventions used in this repository, then open
+an issue or a pull request.

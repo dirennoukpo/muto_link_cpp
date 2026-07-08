@@ -10,6 +10,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(MUTO_LINK_CPP_BUILD_TESTS "Build C++ tests" ON)
 option(MUTO_LINK_CPP_BUILD_EXAMPLES "Build C++ examples" ON)
+option(MUTO_LINK_CPP_BUILD_DOCS "Generate API documentation with Doxygen" OFF)
 
 add_library(muto_link_cpp_lib SHARED
     src/protocol.cpp
@@ -60,6 +61,18 @@ if(MUTO_LINK_CPP_BUILD_EXAMPLES)
     if(UNIX AND NOT APPLE)
         target_link_libraries(muto_link_cpp_imu_raw_loop_loader PRIVATE dl)
     endif()
+endif()
+
+if(MUTO_LINK_CPP_BUILD_DOCS)
+    find_package(Doxygen REQUIRED)
+    # Run Doxygen from the repository root so the relative paths inside
+    # docs/Doxyfile (INPUT, OUTPUT_DIRECTORY, ...) resolve correctly.
+    add_custom_target(docs
+        COMMAND ${DOXYGEN_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/docs/Doxyfile
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        COMMENT "Generating API documentation with Doxygen (output: docs/api/html)"
+        VERBATIM
+    )
 endif()
 
 if(MUTO_LINK_CPP_BUILD_TESTS)

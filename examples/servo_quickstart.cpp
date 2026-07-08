@@ -1,3 +1,14 @@
+/**
+ * @file servo_quickstart.cpp
+ * @brief Example: the smallest useful servo program — move one servo and read
+ *        its angle back in degrees.
+ *
+ * Usage:
+ * @code
+ * ./muto_link_cpp_servo_quickstart [serial_port]   # default: /dev/ttyUSB0
+ * @endcode
+ */
+
 #include <iostream>
 #include <memory>
 #include <string>

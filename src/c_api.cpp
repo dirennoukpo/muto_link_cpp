@@ -1,4 +1,14 @@
- #include <cstdint>
+/**
+ * @file c_api.cpp
+ * @brief Implementation of the C ABI declared in c_api.h.
+ *
+ * Each C function is a thin, exception-safe wrapper around the C++ Sensor:
+ * exceptions are caught at the boundary, converted to a `-1` return code, and
+ * their message is stored so ::muto_last_error can report it. C code (and FFI
+ * callers) never see a C++ exception cross the boundary.
+ */
+
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -10,12 +20,21 @@
 namespace muto_link {
 namespace {
 
+/**
+ * @brief Internal state behind an opaque ::muto_handle.
+ *
+ * Owns the Sensor (which owns the transport) and remembers the last error
+ * message so it can be surfaced through muto_last_error().
+ */
 struct CApiHandle {
-    std::unique_ptr<Transport> transport;
-    std::unique_ptr<Sensor> sensor;
-    std::string last_error;
+    std::unique_ptr<Transport> transport;   ///< Transient holder until the Sensor takes ownership.
+    std::unique_ptr<Sensor> sensor;         ///< The wrapped C++ object doing the real work.
+    std::string last_error;                 ///< Message of the most recent failure.
 };
 
+/**
+ * @brief Record an exception's message on the handle and return the C error code.
+ */
 int fail(CApiHandle* handle, const std::exception& error) {
     if (handle) {
         handle->last_error = error.what();
@@ -27,6 +46,9 @@ int fail(CApiHandle* handle, const std::exception& error) {
 } // namespace muto_link
 
 extern "C" {
+
+// The public C structs mirror the C++ types. They are redeclared here (matching
+// c_api.h) so the struct layout is fixed by this translation unit.
 
 typedef struct muto_handle {
     muto_link::CApiHandle impl;
@@ -55,13 +77,16 @@ MUTO_LINK_API muto_handle* muto_create_usb(const char* port, int baud) {
     try {
         auto* handle = new muto_handle;
         handle->impl.transport = std::make_unique<muto_link::UsbSerial>(port ? std::string(port) : std::string{}, baud);
+        // Tuned options for the FFI use case: a short read timeout plus one
+        // extra attempt to ride out protocol recovery right after startup.
         muto_link::DriverOptions options;
-        options.read_timeout_sec = 0.015;  // 15ms timeout to accommodate protocol recovery at startup
+        options.read_timeout_sec = 0.015;  // 15 ms timeout to accommodate protocol recovery at startup
         options.retry_count = 2;           // Retry once on failure for better resilience
         options.validate_checksum = true;
         handle->impl.sensor = std::make_unique<muto_link::Sensor>(std::move(handle->impl.transport), options);
         return handle;
     } catch (...) {
+        // Any failure (bad port, allocation, ...) surfaces as a null handle.
         return nullptr;
     }
 }

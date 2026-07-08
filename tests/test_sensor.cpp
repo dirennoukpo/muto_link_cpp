@@ -1,13 +1,14 @@
 /**
  * @file test_sensor.cpp
- * @brief Tests unitaires pour la classe Sensor.
+ * @brief Unit tests for the Sensor class.
  *
- * Ce fichier teste toutes les fonctionnalités de la classe Sensor :
- * - Fonctions de conversion des données IMU (degrés, G, m/s², °/s)
- * - Lecture des angles d'Euler fusionnés
- * - Lecture des données brutes IMU 9-axes
- * - Conversion automatique en unités physiques
- * - Gestion des erreurs de réponse
+ * These tests use plain <cassert> assertions (no external test framework)
+ * and cover the whole sensor surface:
+ * - IMU data conversion helpers (degrees, G, m/s², °/s)
+ * - Reading the fused Euler angles
+ * - Reading the raw 9-axis IMU data
+ * - Automatic conversion to physical units
+ * - Handling of malformed responses
  */
 
 #include <cassert>
@@ -24,47 +25,47 @@ using muto_link::Protocol;
 using muto_link::Sensor;
 
 /**
- * @brief Test des fonctions de conversion des données IMU.
+ * @brief Tests the IMU data conversion helpers.
  *
- * Vérifie que les fonctions de conversion produisent les bonnes valeurs :
- * - toDegrees() : LSB vers degrés (facteur 100)
- * - toG() : LSB vers unités G (facteur 8192)
- * - toMs2() : LSB vers m/s² (combine toG() et gravité)
- * - toDegPerSec() : LSB vers °/s (facteur 16.4)
+ * Verifies that the conversion helpers produce the expected values:
+ * - toDegrees(): LSB to degrees (factor 100)
+ * - toG(): LSB to G units (factor 8192)
+ * - toMs2(): LSB to m/s² (combines toG() and gravity)
+ * - toDegPerSec(): LSB to °/s (factor 16.4)
  */
 static void test_conversion_helpers() {
-    // Test conversion angles
+    // Angle conversion
     assert(Sensor::toDegrees(0x0064) == 1.0f);    // 100 LSB = 1°
     assert(Sensor::toDegrees(0xFF9C) == -1.0f);   // -100 LSB = -1°
 
-    // Test conversion accélération
+    // Acceleration conversion
     assert(Sensor::toG(0x2000) == 1.0f);         // 8192 LSB = 1G
     assert(Sensor::toG(0xE000) == -1.0f);        // -8192 LSB = -1G
 
-    // Test conversion m/s² (1G = 9.80665 m/s²)
+    // m/s² conversion (1G = 9.80665 m/s²)
     const float ms2 = Sensor::toMs2(0x2000);
     assert(std::fabs(ms2 - Sensor::kGravityMs2) < 1e-4f);
 
-    // Test conversion vitesse angulaire
+    // Angular velocity conversion
     assert(Sensor::toDegPerSec(0x0010) == (16.0f / Sensor::kGyroScale));
     assert(Sensor::toDegPerSec(0xFFF0) == (-16.0f / Sensor::kGyroScale));
 }
 
 /**
- * @brief Test de lecture des angles d'Euler bruts.
+ * @brief Tests reading the raw Euler angles.
  *
- * Vérifie que getImuAngle() :
- * - Envoie la bonne commande de lecture (registre 0x60, 7 octets)
- * - Décode correctement les 3 angles (big-endian) et la température
+ * Verifies that getImuAngle():
+ * - Sends the correct read command (register 0x60, 7 bytes)
+ * - Correctly decodes the 3 angles (big-endian) and the temperature
  */
 static void test_get_imu_angle() {
     auto transport = std::make_unique<test_support::FakeTransport>();
     auto* raw = transport.get();
 
-    // Simuler réponse : roll=0x005A, pitch=0x012C, yaw=0x0258, temp=0x25
+    // Simulated response: roll=0x005A, pitch=0x012C, yaw=0x0258, temp=0x25
     raw->next_read = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Reply),
-        0x60,  // Registre angles IMU
+        0x60,  // IMU angles register
         {0x00, 0x5A, 0x01, 0x2C, 0x02, 0x58, 0x25}
     );
     Sensor sensor(std::move(transport));
@@ -72,15 +73,15 @@ static void test_get_imu_angle() {
     sensor.open();
     const auto imu = sensor.getImuAngle();
 
-    // Vérifier la commande envoyée
+    // Check the command that was sent
     const auto expected_request = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Read),
         0x60,
-        {0x07}  // Demander 7 octets
+        {0x07}  // Request 7 bytes
     );
     assert(raw->last_write == expected_request);
 
-    // Vérifier les valeurs décodées
+    // Check the decoded values
     assert(imu.roll == 0x005A);
     assert(imu.pitch == 0x012C);
     assert(imu.yaw == 0x0258);
@@ -88,16 +89,16 @@ static void test_get_imu_angle() {
 }
 
 /**
- * @brief Test de lecture des angles d'Euler en degrés.
+ * @brief Tests reading the Euler angles in degrees.
  *
- * Vérifie que getImuAngleDegrees() convertit automatiquement
- * les valeurs brutes en degrés et température en °C.
+ * Verifies that getImuAngleDegrees() automatically converts the raw values
+ * to degrees and the temperature to °C.
  */
 static void test_get_imu_angle_degrees() {
     auto transport = std::make_unique<test_support::FakeTransport>();
     auto* raw = transport.get();
 
-    // Simuler réponse : roll=1°, pitch=-1°, yaw=0°, temp=26°C
+    // Simulated response: roll=1°, pitch=-1°, yaw=0°, temp=26°C
     raw->next_read = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Reply),
         0x60,
@@ -108,7 +109,7 @@ static void test_get_imu_angle_degrees() {
     sensor.open();
     const auto angles = sensor.getImuAngleDegrees();
 
-    // Vérifier les conversions
+    // Check the conversions
     assert(angles.roll == 1.0f);
     assert(angles.pitch == -1.0f);
     assert(angles.yaw == 0.0f);
@@ -116,20 +117,20 @@ static void test_get_imu_angle_degrees() {
 }
 
 /**
- * @brief Test de lecture des données brutes IMU 9-axes.
+ * @brief Tests reading the raw 9-axis IMU data.
  *
- * Vérifie que getRawImuData() :
- * - Envoie la bonne commande (registre 0x61, 18 octets)
- * - Décode correctement les 9 axes en big-endian 16-bit
+ * Verifies that getRawImuData():
+ * - Sends the correct command (register 0x61, 18 bytes)
+ * - Correctly decodes the 9 axes as big-endian 16-bit values
  */
 static void test_get_raw_imu_data() {
     auto transport = std::make_unique<test_support::FakeTransport>();
     auto* raw = transport.get();
 
-    // Simuler réponse avec 9 valeurs de test (1 à 9)
+    // Simulated response with 9 test values (1 through 9)
     raw->next_read = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Reply),
-        0x61,  // Registre données brutes IMU
+        0x61,  // Raw IMU data register
         {
             0x00, 0x01,  // accel_x = 1
             0x00, 0x02,  // accel_y = 2
@@ -147,15 +148,15 @@ static void test_get_raw_imu_data() {
     sensor.open();
     const auto imu = sensor.getRawImuData();
 
-    // Vérifier la commande envoyée
+    // Check the command that was sent
     const auto expected_request = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Read),
         0x61,
-        {0x12}  // Demander 18 octets (0x12 = 18)
+        {0x12}  // Request 18 bytes (0x12 = 18)
     );
     assert(raw->last_write == expected_request);
 
-    // Vérifier toutes les valeurs décodées
+    // Check every decoded value
     assert(imu.accel_x == 1);
     assert(imu.accel_y == 2);
     assert(imu.accel_z == 3);
@@ -168,16 +169,16 @@ static void test_get_raw_imu_data() {
 }
 
 /**
- * @brief Test de lecture des données IMU en unités physiques.
+ * @brief Tests reading the IMU data in physical units.
  *
- * Vérifie que getImuPhysical() convertit automatiquement toutes
- * les valeurs brutes en unités physiques (m/s², °/s, etc.).
+ * Verifies that getImuPhysical() automatically converts every raw value into
+ * physical units (m/s², °/s, etc.).
  */
 static void test_get_imu_physical() {
     auto transport = std::make_unique<test_support::FakeTransport>();
     auto* raw = transport.get();
 
-    // Simuler réponse avec valeurs de test connues
+    // Simulated response with known test values
     raw->next_read = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Reply),
         0x61,
@@ -198,27 +199,27 @@ static void test_get_imu_physical() {
     sensor.open();
     const auto imu = sensor.getImuPhysical();
 
-    // Vérifier les conversions physiques
+    // Check the physical conversions
     assert(std::fabs(imu.accel_x_ms2 - Sensor::kGravityMs2) < 1e-4f);  // +1G
     assert(std::fabs(imu.accel_y_ms2 + Sensor::kGravityMs2) < 1e-4f);  // -1G
     assert(imu.gyro_x_dps == (16.0f / Sensor::kGyroScale));           // +16 LSB
     assert(imu.gyro_y_dps == (-16.0f / Sensor::kGyroScale));          // -16 LSB
-    assert(imu.mag_x_raw == 1.0f);                                    // +1 (pas de conversion)
-    assert(imu.mag_y_raw == -1.0f);                                   // -1 (pas de conversion)
-    assert(imu.mag_z_raw == 2.0f);                                    // +2 (pas de conversion)
+    assert(imu.mag_x_raw == 1.0f);                                    // +1 (no conversion)
+    assert(imu.mag_y_raw == -1.0f);                                   // -1 (no conversion)
+    assert(imu.mag_z_raw == 2.0f);                                    // +2 (no conversion)
 }
 
 /**
- * @brief Test de gestion des réponses trop courtes.
+ * @brief Tests handling of responses that are too short.
  *
- * Vérifie que les méthodes de lecture rejettent les réponses
- * qui ne contiennent pas assez de données.
+ * Verifies that the read methods reject responses that do not contain enough
+ * data.
  */
 static void test_sensor_short_response() {
     auto transport = std::make_unique<test_support::FakeTransport>();
     auto* raw = transport.get();
 
-    // Simuler une réponse trop courte (seulement en-tête partiel)
+    // Simulate a response that is too short (only a partial header)
     raw->next_read = {0x55, 0x00, 0x08};
     Sensor sensor(std::move(transport));
 
@@ -226,7 +227,7 @@ static void test_sensor_short_response() {
 
     bool thrown = false;
     try {
-        (void)sensor.getImuAngle();  // Devrait échouer avec réponse incomplète
+        (void)sensor.getImuAngle();  // Should fail on an incomplete response
     } catch (const std::runtime_error&) {
         thrown = true;
     }
@@ -234,9 +235,9 @@ static void test_sensor_short_response() {
 }
 
 /**
- * @brief Fonction principale des tests.
+ * @brief Test entry point.
  *
- * Exécute tous les tests unitaires de la classe Sensor.
+ * Runs every Sensor unit test in sequence.
  */
 int main() {
     test_conversion_helpers();

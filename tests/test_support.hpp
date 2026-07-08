@@ -1,5 +1,15 @@
 #pragma once
 
+/**
+ * @file test_support.hpp
+ * @brief Shared test utilities: a fake Transport implementation for the tests.
+ *
+ * Provides FakeTransport, a lightweight stand-in for the real serial Transport
+ * so the Driver and Sensor unit tests can run without any physical hardware.
+ * It records every operation performed on it and can replay pre-scripted bytes
+ * to emulate the responses sent back by the MUTO board.
+ */
+
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
@@ -9,41 +19,41 @@
 namespace test_support {
 
 /**
- * @brief Implémentation factice du transport pour les tests unitaires.
+ * @brief Fake Transport implementation used by the unit tests.
  *
- * Cette classe simule l'interface Transport pour permettre les tests
- * unitaires sans matériel réel. Elle enregistre toutes les opérations
- * et peut retourner des données prédéfinies pour simuler les réponses
- * de la carte MUTO.
+ * This class emulates the Transport interface so that unit tests can run
+ * without any real hardware. It records every operation performed on it and
+ * can return pre-defined bytes to simulate the responses sent back by the
+ * MUTO board.
  *
- * Utilisée principalement pour tester les classes Driver et Sensor
- * sans nécessiter de connexion série physique.
+ * It is used primarily to exercise the Driver and Sensor classes without
+ * requiring a physical serial connection.
  */
 class FakeTransport final : public muto_link::Transport {
 public:
     /**
-     * @brief Simule l'ouverture du transport.
+     * @brief Simulates opening the transport.
      *
-     * Marque le transport comme ouvert et ne lève pas d'exception.
+     * Marks the transport as open; never throws.
      */
     void open() override { opened = true; }
 
     /**
-     * @brief Simule la fermeture du transport.
+     * @brief Simulates closing the transport.
      *
-     * Marque le transport comme fermé et ne lève pas d'exception.
+     * Marks the transport as closed; never throws.
      */
     void close() override { opened = false; }
 
     /**
-     * @brief Simule l'écriture de données.
+     * @brief Simulates writing data.
      *
-     * Enregistre les données écrites et incrémente le compteur d'appels.
-     * Lève une exception si le transport n'est pas ouvert.
+     * Records the written bytes and increments the call counter.
+     * Throws if the transport is not open.
      *
-     * @param data Données à "écrire"
-     * @return Nombre d'octets "écrits" (toujours égal à data.size())
-     * @throws std::runtime_error si le transport n'est pas ouvert
+     * @param data Bytes to "write"
+     * @return Number of bytes "written" (always equal to data.size())
+     * @throws std::runtime_error if the transport is not open
      */
     std::size_t write(const std::vector<uint8_t>& data) override {
         if (!opened) {
@@ -56,15 +66,15 @@ public:
     }
 
     /**
-     * @brief Simule la lecture de données.
+     * @brief Simulates reading data.
      *
-     * Retourne des données depuis le buffer next_read configuré.
-     * Utilise un curseur pour simuler la lecture progressive.
+     * Returns bytes from the configured next_read buffer, using a cursor to
+     * emulate reading incrementally across successive calls.
      *
-     * @param size Nombre maximum d'octets à lire
-     * @param timeout_sec Timeout (ignoré dans cette implémentation)
-     * @return Données lues depuis le buffer simulé
-     * @throws std::runtime_error si le transport n'est pas ouvert
+     * @param size Maximum number of bytes to read
+     * @param timeout_sec Timeout (ignored by this implementation)
+     * @return Bytes read from the simulated buffer
+     * @throws std::runtime_error if the transport is not open
      */
     std::vector<uint8_t> read(std::size_t size, double timeout_sec = 0.0) override {
         if (!opened) {
@@ -74,16 +84,16 @@ public:
         last_read_size = size;
         last_read_timeout = timeout_sec;
 
-        // Si on a dépassé le buffer, retourner vide
+        // If the cursor is past the end of the buffer, return empty
         if (read_cursor >= next_read.size()) {
             return {};
         }
 
-        // Calculer combien d'octets disponibles et combien en prendre
+        // Determine how many bytes are available and how many to take
         const std::size_t available = next_read.size() - read_cursor;
         const std::size_t count = (size < available) ? size : available;
 
-        // Extraire le chunk demandé
+        // Extract the requested chunk
         std::vector<uint8_t> chunk(
             next_read.begin() + static_cast<std::ptrdiff_t>(read_cursor),
             next_read.begin() + static_cast<std::ptrdiff_t>(read_cursor + count)
@@ -92,27 +102,27 @@ public:
         return chunk;
     }
 
-    // === État du transport simulé ===
+    // === Simulated transport state ===
 
-    /** @brief État d'ouverture du transport */
+    /** @brief Whether the transport is currently open */
     bool opened{false};
 
-    /** @brief Nombre d'appels à write() */
+    /** @brief Number of calls made to write() */
     std::size_t write_calls{0};
 
-    /** @brief Dernières données écrites */
+    /** @brief Bytes passed to the most recent write() */
     std::vector<uint8_t> last_write;
 
-    /** @brief Taille demandée lors du dernier read() */
+    /** @brief Size requested by the most recent read() */
     std::size_t last_read_size{0};
 
-    /** @brief Timeout demandé lors du dernier read() */
+    /** @brief Timeout requested by the most recent read() */
     double last_read_timeout{0.0};
 
-    /** @brief Données à retourner lors du prochain read() */
+    /** @brief Bytes to return from the next read() call(s) */
     std::vector<uint8_t> next_read;
 
-    /** @brief Position actuelle dans next_read pour la lecture progressive */
+    /** @brief Current cursor position in next_read for incremental reads */
     std::size_t read_cursor{0};
 };
 

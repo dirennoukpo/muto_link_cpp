@@ -1,4 +1,13 @@
 #!/usr/bin/env python3
+"""IMU telemetry client for the MUTO Link C++ library, via the C API (ctypes).
+
+Loads the shared library, opens a serial connection, and prints the fused Euler
+angles and the raw 9-axis IMU data until Ctrl+C is pressed.
+
+Usage:
+    python3 imu_raw_loop_py.py [library_path] [serial_port]
+    # defaults: ./build/libmuto_link_cpp_lib.so  /dev/ttyUSB0
+"""
 
 import ctypes
 import signal
@@ -136,7 +145,7 @@ def main():
 
             time.sleep(0.5)
 
-        print("\nFin de la télémétrie.")
+        print("\nTelemetry stopped.")
     finally:
         lib.muto_close(handle)
         lib.muto_destroy(handle)

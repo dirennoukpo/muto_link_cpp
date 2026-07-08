@@ -1,3 +1,11 @@
+/**
+ * @file transport.cpp
+ * @brief POSIX implementation of UsbSerial (declared in transport.hpp).
+ *
+ * Uses `fcntl`/`termios`/`select`/`unistd` to open a serial port, configure it
+ * for raw 8N1 non-blocking I/O, and move bytes with proper timeout handling.
+ */
+
 #include "muto_link/transport.hpp"
 
 #include "muto_link/errors.hpp"
@@ -17,11 +25,7 @@ namespace muto_link {
 namespace {
 
 /**
- * @brief Convertit un débit en bauds (entier) en constante tpos ix.
- * 
- * @param baud Débit en bauds (9600, 19200, 38400, 57600, 115200, 230400, 460800)
- * @return Constante speed_t pour termios
- * @throws std::invalid_argument si le débit n'est pas supporté
+ * @brief Map an integer baud rate to its termios `speed_t` constant.
  */
 speed_t toPosixBaud(int baud) {
     switch (baud) {
@@ -47,10 +51,7 @@ speed_t toPosixBaud(int baud) {
 }
 
 /**
- * @brief Crée une exception runtime_error avec le message d'erreur système.
- * 
- * @param context Description du contexte de l'erreur
- * @return Exception avec le message d'erreur POSIX concaténé
+ * @brief Build a TransportError carrying the current system error message.
  */
 TransportError sysError(const std::string& context) {
     return TransportError(context + ": " + std::strerror(errno));
@@ -59,9 +60,9 @@ TransportError sysError(const std::string& context) {
 } // namespace
 
 /**
- * @brief Destructeur. Ferme automatiquement le port.
- * 
- * Ignore les exceptions pour éviter les problèmes à la destruction.
+ * @brief Destructor: closes the port, swallowing any exception.
+ *
+ * Exceptions must not escape a destructor, so close() failures are ignored here.
  */
 UsbSerial::~UsbSerial() {
     try {
@@ -71,32 +72,33 @@ UsbSerial::~UsbSerial() {
 }
 
 /**
- * @brief Ouvre le port série et configure les paramètres.
- * 
- * Processus :
- * 1. Ouverture du port en mode non-bloquant (O_NONBLOCK)
- * 2. Lecture de la configuration actuelle (tcgetattr)
- * 3. Configuration du mode brut (cfmakeraw)
- * 4. Configuration des paramètres (pas de parité, 8 bits, etc.)
- * 5. Configuration du débit
- * 6. Désactivation du contrôle de flux (RTS/CTS)
- * 7. Vidage des buffers après configuration (tcflush)
- * 
- * @throws std::runtime_error si une étape échoue
+ * @brief Open and configure the serial port.
+ *
+ * Steps:
+ * 1. open the port non-blocking (`O_NONBLOCK`),
+ * 2. read the current line settings (`tcgetattr`),
+ * 3. switch to raw mode (`cfmakeraw`),
+ * 4. set 8N1, enable receiver, ignore modem control lines,
+ * 5. set the baud rate,
+ * 6. disable hardware flow control (RTS/CTS),
+ * 7. flush both buffers (`tcflush`).
+ *
+ * On any failure the file descriptor is closed and `errno` is preserved so the
+ * thrown TransportError reports the original cause.
  */
 void UsbSerial::open() {
-    // Si déjà ouvert, retour immédiat
+    // Already open: nothing to do.
     if (fd_ >= 0) {
         return;
     }
 
-    // Ouverture du port en lecture-écriture, mode non-bloquant
+    // Open read/write, without becoming the controlling terminal, non-blocking.
     fd_ = ::open(port_.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
     if (fd_ < 0) {
         throw sysError("UsbSerial open failed");
     }
 
-    // Lecture de la configuration actuelle du port
+    // Read the current port configuration.
     termios tty {};
     if (::tcgetattr(fd_, &tty) != 0) {
         const int saved_errno = errno;
@@ -106,26 +108,26 @@ void UsbSerial::open() {
         throw sysError("UsbSerial tcgetattr failed");
     }
 
-    // Configuration du mode brut
+    // Raw mode: no canonical processing, echo, signals, etc.
     ::cfmakeraw(&tty);
-    
-    // Configuration des flags de contrôle (CLOCAL = ignorer les signaux modem, CREAD = activer lecture)
+
+    // Control flags: CLOCAL = ignore modem control lines, CREAD = enable receiver.
     tty.c_cflag |= (CLOCAL | CREAD);
-    
-    // Configuration de la parité : pas de parité (PARENB = parité activée)
+
+    // No parity (clear PARENB).
     tty.c_cflag &= ~PARENB;
-    
-    // Configuration des bits de stop : 1 bit stop (CSTOPB = 2 bits stop)
+
+    // 1 stop bit (clear CSTOPB, which would select 2).
     tty.c_cflag &= ~CSTOPB;
-    
-    // Configuration de la largeur des données : 8 bits (CSIZE = masque)
+
+    // 8 data bits: clear the size mask, then set CS8.
     tty.c_cflag &= ~CSIZE;
     tty.c_cflag |= CS8;
-    
-    // Désactivation du contrôle de flux (RTS/CTS)
+
+    // Disable hardware flow control (RTS/CTS).
     tty.c_cflag &= ~CRTSCTS;
 
-    // Configuration du débit (entrée et sortie)
+    // Baud rate (input and output).
     const speed_t speed = toPosixBaud(baud_);
     if (::cfsetispeed(&tty, speed) != 0 || ::cfsetospeed(&tty, speed) != 0) {
         const int saved_errno = errno;
@@ -135,11 +137,12 @@ void UsbSerial::open() {
         throw sysError("UsbSerial baud configuration failed");
     }
 
-    // Configuration du timeout : VMIN=0 (non-bloquant), VTIME=0 (pas d'attente)
+    // Non-blocking read semantics at the termios level: VMIN=0, VTIME=0.
+    // Timeouts are enforced by select() in read() instead.
     tty.c_cc[VMIN] = 0;
     tty.c_cc[VTIME] = 0;
 
-    // Application de la nouvelle configuration
+    // Apply the new configuration immediately.
     if (::tcsetattr(fd_, TCSANOW, &tty) != 0) {
         const int saved_errno = errno;
         ::close(fd_);
@@ -148,7 +151,7 @@ void UsbSerial::open() {
         throw sysError("UsbSerial tcsetattr failed");
     }
 
-    // Vidage des buffers d'entrée et sortie
+    // Discard any stale bytes in the input and output buffers.
     if (::tcflush(fd_, TCIOFLUSH) != 0) {
         const int saved_errno = errno;
         ::close(fd_);
@@ -159,9 +162,10 @@ void UsbSerial::open() {
 }
 
 /**
- * @brief Ferme le port série.
- * 
- * Safe : peut être appelé plusieurs fois sans risque.
+ * @brief Close the serial port.
+ *
+ * Safe to call multiple times. The descriptor is set to -1 before the actual
+ * `::close` so the object is left in a consistent state.
  */
 void UsbSerial::close() {
     if (fd_ >= 0) {
@@ -172,21 +176,17 @@ void UsbSerial::close() {
 }
 
 /**
- * @brief Envoie des données complètement via le port.
- * 
- * Avec gestion des interruptions (EINTR). Attend que tous les octets
- * soient réellement envoyés via tcdrain() avant de retourner.
- * 
- * @param data Vecteur d'octets à envoyer
- * @return Nombre d'octets envoyés
- * @throws std::runtime_error si le port est fermé ou si l'écriture échoue
+ * @brief Write the whole buffer, then block until it has been transmitted.
+ *
+ * Handles interrupted writes (`EINTR`) by retrying, and calls `tcdrain` so the
+ * call returns only once the bytes have actually left the UART.
  */
 std::size_t UsbSerial::write(const std::vector<uint8_t>& data) {
     if (fd_ < 0) {
         throw TransportError("UsbSerial write: port is closed");
     }
 
-    // Boucle jusqu'à ce que tous les octets soient envoyés
+    // Loop until every byte has been accepted by the OS.
     std::size_t total_written = 0;
     while (total_written < data.size()) {
         const ssize_t n = ::write(
@@ -195,10 +195,10 @@ std::size_t UsbSerial::write(const std::vector<uint8_t>& data) {
             data.size() - total_written
         );
 
-        // Gestion des erreurs et interruptions
+        // Handle errors and interruptions.
         if (n < 0) {
             if (errno == EINTR) {
-                continue;  // Retry on interrupt
+                continue;  // Interrupted by a signal: retry.
             }
             throw sysError("UsbSerial write failed");
         }
@@ -206,7 +206,7 @@ std::size_t UsbSerial::write(const std::vector<uint8_t>& data) {
         total_written += static_cast<std::size_t>(n);
     }
 
-    // Attendre que le buffer de sortie soit vidé (tcdrain = transmission drain)
+    // Wait for the output buffer to be fully transmitted.
     if (::tcdrain(fd_) != 0) {
         throw sysError("UsbSerial drain failed");
     }
@@ -215,15 +215,11 @@ std::size_t UsbSerial::write(const std::vector<uint8_t>& data) {
 }
 
 /**
- * @brief Reçoit des données via le port avec timeout.
- * 
- * Utilise select() pour l'attente efficace jusqu'au timeout.
- * Retourne moins d'octets que demandés en cas de timeout.
- * 
- * @param size Nombre d'octets à lire
- * @param timeout_sec Timeout en secondes (0 = utiliser timeout par défaut)
- * @return Vecteur d'octets reçus (peut être plus petit que size)
- * @throws std::runtime_error si le port est fermé ou si la lecture échoue
+ * @brief Read up to @p size bytes, bounded by a timeout.
+ *
+ * Uses `select()` with an absolute deadline so the call never blocks longer
+ * than requested. Returns as soon as @p size bytes have arrived, or whatever
+ * has been received when the deadline passes.
  */
 std::vector<uint8_t> UsbSerial::read(std::size_t size, double timeout_sec) {
     if (fd_ < 0) {
@@ -234,58 +230,58 @@ std::vector<uint8_t> UsbSerial::read(std::size_t size, double timeout_sec) {
         return {};
     }
 
-    // Utilisation du timeout passé en paramètre, ou du timeout par défaut
+    // Use the per-call timeout if given, otherwise the transport default.
     const double effective_timeout = (timeout_sec > 0.0) ? timeout_sec : timeout_sec_;
     auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(effective_timeout);
 
     std::vector<uint8_t> buffer;
     buffer.reserve(size);
 
-    // Boucle de lecture jusqu'à la fin du timeout ou réception de tous les octets
+    // Keep reading until we have all requested bytes or the deadline passes.
     while (buffer.size() < size) {
         const auto now = std::chrono::steady_clock::now();
         if (now >= deadline) {
-            break;  // Timeout atteint
+            break;  // Deadline reached.
         }
 
-        // Calcul du temps restant et conversion en timeval pour select()
+        // Remaining time until the deadline, as a timeval for select().
         const auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(deadline - now);
         timeval tv {};
         tv.tv_sec = static_cast<time_t>(remaining.count() / 1000000);
         tv.tv_usec = static_cast<suseconds_t>(remaining.count() % 1000000);
 
-        // Configuration du descriptor set pour select()
+        // Watch the port for readability.
         fd_set readfds;
         FD_ZERO(&readfds);
         FD_SET(fd_, &readfds);
 
-        // Attendre que le port soit disponible à la lecture
+        // Wait until the port has data or the timeout elapses.
         const int ready = ::select(fd_ + 1, &readfds, nullptr, nullptr, &tv);
         if (ready < 0) {
             if (errno == EINTR) {
-                continue;  // Retry on interrupt
+                continue;  // Interrupted by a signal: retry.
             }
             throw sysError("UsbSerial select failed");
         }
 
         if (ready == 0) {
-            break;  // Timeout sans données (select retourne 0)
+            break;  // select() timed out with no data.
         }
 
-        // Lecture des données disponibles
+        // Read whatever is available (bounded by what we still need).
         uint8_t temp[256];
         const std::size_t to_read = (size - buffer.size() < sizeof(temp)) ? (size - buffer.size()) : sizeof(temp);
         const ssize_t n = ::read(fd_, temp, to_read);
 
         if (n < 0) {
             if (errno == EINTR) {
-                continue;  // Retry on interrupt
+                continue;  // Interrupted by a signal: retry.
             }
             throw sysError("UsbSerial read failed");
         }
 
         if (n == 0) {
-            break;  // EOF
+            break;  // End of file / port hung up.
         }
 
         buffer.insert(buffer.end(), temp, temp + n);

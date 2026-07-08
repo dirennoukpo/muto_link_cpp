@@ -1,5 +1,24 @@
 #pragma once
 
+/**
+ * @file transport.hpp
+ * @brief Serial transport layer: the abstract Transport interface and its
+ *        POSIX UsbSerial implementation.
+ *
+ * The transport is the lowest layer of the library (see the Architecture guide,
+ * docs/architecture.md). It knows nothing about the MUTO frame
+ * format; it only moves raw bytes across a serial link. Higher layers
+ * (Protocol, Driver, Sensor) sit on top of it.
+ *
+ * Because Driver and Sensor accept any Transport through a
+ * `std::unique_ptr<Transport>`, they can be exercised in unit tests with a
+ * fake in-memory transport instead of real hardware. This is the dependency
+ * injection that makes the whole library testable.
+ *
+ * @see muto_link::Transport
+ * @see muto_link::UsbSerial
+ */
+
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -10,93 +29,99 @@
 namespace muto_link {
 
 /**
- * @brief Interface abstraite pour la couche de transport de communication.
- * 
- * Cette classe définit l'interface que tous les transports (USB, UART, etc.)
- * doivent implémenter pour communiquer avec la carte MUTO via liaison série.
- * 
- * La couche de transport est responsable de :
- * - L'ouverture/fermeture de la connexion au port série
- * - L'envoi des données brutes
- * - La réception des données brutes
- * - La gestion des timeouts
- * 
- * Tous les transports utilisent une interface commune pour permettre
- * l'abstraction et la testabilité.
+ * @brief Abstract interface for the communication transport layer.
+ *
+ * Every transport (USB serial, UART, an in-memory test double, ...) implements
+ * this interface so that the upper layers can talk to the MUTO board without
+ * caring about the concrete link.
+ *
+ * A transport is responsible for:
+ * - opening and closing the connection to the device,
+ * - sending raw bytes,
+ * - receiving raw bytes,
+ * - honouring read timeouts.
+ *
+ * The common interface is what enables abstraction and testability: the
+ * Driver/Sensor classes depend on `Transport`, not on `UsbSerial`, so a
+ * `test_support::FakeTransport` can be injected in unit tests.
  */
 class MUTO_LINK_API Transport {
 public:
     virtual ~Transport() = default;
 
     /**
-     * @brief Ouvre la connexion de transport.
-     * 
-     * Établit la connexion avec le périphérique (ouverture du port série,
-     * configuration des paramètres, etc.). Doit être appelé avant toute
-     * opération de lecture/écriture.
-     * 
-     * @throws std::runtime_error si l'ouverture échoue.
+     * @brief Open the transport connection.
+     *
+     * Establishes the link with the device (opens the serial port, configures
+     * its parameters, ...). Must be called before any read/write operation.
+     *
+     * @throws std::runtime_error if opening fails.
      */
     virtual void open() = 0;
 
     /**
-     * @brief Ferme la connexion de transport.
-     * 
-     * Libère les ressources et ferme la connexion.
-     * Peut être appelé plusieurs fois en toute sécurité.
+     * @brief Close the transport connection.
+     *
+     * Releases resources and closes the link. Safe to call multiple times.
      */
     virtual void close() = 0;
 
     /**
-     * @brief Envoie des données brutes via le transport.
-     * 
-     * Écrit complètement les données dans le buffer de sortie jusqu'à
-     * ce que tous les octets soient envoyés. Cette opération est synchrone
-     * et attend que tous les données soient réellement transmises.
-     * 
-     * @param data Vecteur d'octets à envoyer.
-     * @return Nombre d'octets réellement envoyés (équivaut à data.size()).
-     * 
-     * @throws std::runtime_error si l'envoi échoue.
+     * @brief Send raw bytes over the transport.
+     *
+     * Writes the whole buffer, looping until every byte has been handed to the
+     * OS. This call is synchronous: it returns only once the data has actually
+     * been pushed out.
+     *
+     * @param data Bytes to send.
+     * @return Number of bytes actually sent (equal to `data.size()`).
+     *
+     * @throws std::runtime_error if sending fails.
      */
     virtual std::size_t write(const std::vector<uint8_t>& data) = 0;
 
     /**
-     * @brief Reçoit des données brutes du transport.
-     * 
-     * Lit jusqu'à 'size' octets depuis le transport avec un timeout.
-     * Si le timeout est atteint avant de recevoir tous les octets,
-     * retourne les octets reçus jusqu'à présent.
-     * 
-     * @param size Nombre d'octets à lire.
-     * @param timeout_sec Timeout en secondes (par défaut 0 = utiliser le timeout par défaut du transport).
-     * @return Vecteur d'octets reçus (peut contenir moins que 'size' en cas de timeout).
-     * 
-     * @throws std::runtime_error si la lecture échoue.
+     * @brief Receive raw bytes from the transport.
+     *
+     * Reads up to @p size bytes, bounded by a timeout. If the timeout elapses
+     * before all requested bytes arrive, the bytes received so far are
+     * returned (which may be fewer than @p size, or even empty).
+     *
+     * @param size Number of bytes to read.
+     * @param timeout_sec Timeout in seconds. `0` means "use the transport's
+     *                    default timeout".
+     * @return Bytes received (possibly fewer than @p size on timeout).
+     *
+     * @throws std::runtime_error if reading fails.
      */
     virtual std::vector<uint8_t> read(std::size_t size, double timeout_sec = 0.0) = 0;
 };
 
 /**
- * @brief Implémentation du transport via port série USB/UART.
- * 
- * Cette classe offre une implémentation concrète de l'interface Transport
- * pour communiquer avec la carte MUTO via une liaison série USB ou UART native.
- * 
- * Caractéristiques :
- * - Ouverture/fermeture du port série
- * - Configuration automatique des paramètres (débit, bits, parité, etc.)
- * - Lecture/écriture non-bloquantes avec timeout
- * - Gestion robuste des erreurs système
- * - Utilisation d'API POSIX standards (fcntl, termios, select)
- * 
- * Débits supportés : 9600, 19200, 38400, 57600, 115200, 230400, 460800 (plateforme-dépendant).
- * 
- * Exemple d'utilisation :
+ * @brief Serial-port (USB/UART) implementation of Transport.
+ *
+ * Concrete transport that talks to the MUTO board over a native USB or UART
+ * serial link using standard POSIX APIs (`fcntl`, `termios`, `select`).
+ *
+ * Features:
+ * - opens/closes the serial port and configures it (raw mode, 8N1, no flow
+ *   control),
+ * - non-blocking reads with a per-call or default timeout,
+ * - robust handling of interrupted system calls (`EINTR`),
+ * - RAII: the destructor closes the port automatically.
+ *
+ * Supported baud rates: 9600, 19200, 38400, 57600, 115200, 230400, 460800
+ * (460800 is platform-dependent).
+ *
+ * @note POSIX only. Windows is not currently supported by this transport.
+ *
+ * Example:
  * @code
  * auto transport = std::make_unique<UsbSerial>("/dev/ttyUSB0", 115200);
  * transport->open();
- * transport->write({0x55, 0x00, ...});
+ * // A valid "torque on" frame (register 0x26): header, LEN=9, Write, ADDR,
+ * // data 0x00, checksum 0xCF, tail.
+ * transport->write({0x55, 0x00, 0x09, 0x01, 0x26, 0x00, 0xCF, 0x00, 0xAA});
  * auto data = transport->read(10);
  * transport->close();
  * @endcode
@@ -104,14 +129,19 @@ public:
 class MUTO_LINK_API UsbSerial final : public Transport {
 public:
     /**
-     * @brief Construit un transport série USB/UART.
-     * 
-     * @param port Chemin du port série (ex: "/dev/ttyUSB0" sur Linux, "COM3" sur Windows).
-     * @param baud Débit en bauds (par défaut 115200).
-     * @param timeout_sec Timeout par défaut pour les opérations de lecture en secondes.
-     *                   Doit être > 0 (par défaut 0.05 secondes = 50ms).
-     * 
-     * @throws std::invalid_argument si port est vide ou timeout_sec <= 0.
+     * @brief Construct a USB/UART serial transport.
+     *
+     * @param port Serial port path (e.g. "/dev/ttyUSB0" or "/dev/ttyACM0" on
+     *             Linux, "COM3" on Windows).
+     * @param baud Baud rate (default 115200). Must be one of the supported
+     *             rates listed in the class description.
+     * @param timeout_sec Default read timeout in seconds. Must be > 0
+     *                    (default 0.05 s = 50 ms).
+     *
+     * @throws std::invalid_argument if @p port is empty or @p timeout_sec <= 0.
+     *
+     * @note The constructor only validates and stores parameters; the port is
+     *       not opened until open() is called.
      */
     explicit UsbSerial(std::string port, int baud = 115200, double timeout_sec = 0.05)
         : port_(std::move(port)), baud_(baud), timeout_sec_(timeout_sec) {
@@ -124,62 +154,69 @@ public:
     }
 
     /**
-     * @brief Destructeur. Ferme automatiquement le port s'il était ouvert.
+     * @brief Destructor. Closes the port automatically if still open.
      */
     ~UsbSerial() override;
 
     /**
-     * @brief Ouvre le port série et configure les paramètres.
-     * 
-     * Configuration appliquée :
-     * - Mode brut (raw mode)
-     * - Pas de parité, 1 bit de stop, 8 bits de données
-     * - Pas de contrôle de flux matériel (RTS/CTS)
-     * - Mode non-bloquant
-     * 
-     * @throws std::runtime_error si l'ouverture ou la configuration échoue.
+     * @brief Open the serial port and configure its line settings.
+     *
+     * Applied configuration:
+     * - raw mode (no line discipline processing),
+     * - no parity, 1 stop bit, 8 data bits (8N1),
+     * - no hardware flow control (RTS/CTS),
+     * - non-blocking reads.
+     *
+     * Calling open() on an already-open port is a no-op.
+     *
+     * @throws std::runtime_error (TransportError) if opening or configuring the
+     *         port fails.
      */
     void open() override;
 
     /**
-     * @brief Ferme le port série et libère les ressources.
-     * 
-     * Peut être appelée plusieurs fois en toute sécurité.
+     * @brief Close the serial port and release the file descriptor.
+     *
+     * Safe to call multiple times.
      */
     void close() override;
 
     /**
-     * @brief Envoie des données sur le port série.
-     * 
-     * Écrit complètement les données jusqu'à ce que tous les octets
-     * soient envoyés, puis attend que le buffer de sortie soit vidé.
-     * 
-     * @param data Vecteur d'octets à envoyer.
-     * @return Nombre d'octets envoyés (équivaut à data.size()).
-     * 
-     * @throws std::runtime_error si le port est fermé ou si l'écriture échoue.
+     * @brief Send bytes over the serial port.
+     *
+     * Writes the entire buffer (retrying on `EINTR`), then waits for the output
+     * buffer to be fully transmitted (`tcdrain`) before returning.
+     *
+     * @param data Bytes to send.
+     * @return Number of bytes sent (equal to `data.size()`).
+     *
+     * @throws std::runtime_error (TransportError) if the port is closed or the
+     *         write fails.
      */
     std::size_t write(const std::vector<uint8_t>& data) override;
 
     /**
-     * @brief Reçoit des données du port série avec timeout.
-     * 
-     * Lit jusqu'à 'size' octets avec un timeout. Retourne les octets reçus
-     * avant la fin du timeout. Utilise select() pour éviter les lectures bloquantes.
-     * 
-     * @param size Nombre d'octets à lire.
-     * @param timeout_sec Timeout en secondes (0 = utiliser le timeout par défaut du transport).
-     * @return Vecteur d'octets reçus (peut contenir moins que 'size' en cas de timeout).
-     * 
-     * @throws std::runtime_error si le port est fermé ou si la lecture échoue.
+     * @brief Receive bytes from the serial port, bounded by a timeout.
+     *
+     * Reads up to @p size bytes. Uses `select()` with a deadline so the call
+     * never blocks indefinitely; if the deadline is reached, whatever has been
+     * received so far is returned (possibly fewer than @p size bytes, or empty).
+     *
+     * @param size Number of bytes to read.
+     * @param timeout_sec Timeout in seconds. `0` means "use the transport's
+     *                    default timeout" (the value passed to the constructor).
+     * @return Bytes received (possibly fewer than @p size on timeout).
+     *
+     * @throws std::runtime_error (TransportError) if the port is closed or the
+     *         read fails.
      */
     std::vector<uint8_t> read(std::size_t size, double timeout_sec = 0.0) override;
 
 private:
-    std::string port_;          ///< Chemin du port série
-    int baud_;                  ///< Débit en bauds
-    double timeout_sec_;        ///< Timeout par défaut pour les lectures (en secondes)
-    int fd_{-1};                ///< Descripteur de fichier du port (-1 = fermé)
+    std::string port_;          ///< Serial port path.
+    int baud_;                  ///< Baud rate.
+    double timeout_sec_;        ///< Default read timeout (seconds).
+    int fd_{-1};                ///< OS file descriptor (-1 = closed).
 };
 
 } // namespace muto_link

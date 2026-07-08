@@ -2,6 +2,9 @@
 build/
 cmake-build-*/
 
+# Generated Doxygen output (docs/Doxyfile writes here)
+docs/api/
+
 # CMake / compiler outputs
 *.o
 *.obj

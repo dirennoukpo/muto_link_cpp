@@ -1,16 +1,16 @@
 /**
  * @file test_driver.cpp
- * @brief Tests unitaires pour la classe Driver.
+ * @brief Unit tests for the Driver class.
  *
- * Ce fichier contient tous les tests unitaires de la classe Driver.
- * Les tests utilisent FakeTransport pour simuler la communication
- * sans matériel réel et vérifient :
- * - L'ouverture/fermeture du transport
- * - Les commandes de couple (torque)
- * - L'encodage des commandes servo
- * - La validation des paramètres
- * - Les opérations de lecture
- * - L'accès bas-niveau aux registres
+ * These tests use plain <cassert> assertions (no external test framework)
+ * and rely on FakeTransport to emulate communication without real hardware.
+ * They cover:
+ * - Opening/closing the transport
+ * - Torque enable/disable commands
+ * - Encoding of servo commands
+ * - Parameter validation
+ * - Read operations
+ * - Low-level register access
  */
 
 #include <cassert>
@@ -28,10 +28,10 @@ using muto_link::Instruction;
 using muto_link::Protocol;
 
 /**
- * @brief Test que l'ouverture/fermeture du driver se propage au transport.
+ * @brief Tests that opening/closing the driver propagates to the transport.
  *
- * Vérifie que Driver::open() appelle Transport::open() et
- * Driver::close() appelle Transport::close().
+ * Verifies that Driver::open() calls Transport::open() and
+ * Driver::close() calls Transport::close().
  */
 static void test_open_close_passthrough() {
     auto transport = std::make_unique<test_support::FakeTransport>();
@@ -46,10 +46,10 @@ static void test_open_close_passthrough() {
 }
 
 /**
- * @brief Test des commandes d'activation/désactivation du couple.
+ * @brief Tests the torque enable/disable commands.
  *
- * Vérifie que torqueOn() et torqueOff() envoient les bonnes trames
- * aux registres corrects (0x26 pour ON, 0x27 pour OFF).
+ * Verifies that torqueOn() and torqueOff() send the correct frames to the
+ * correct registers (0x26 for ON, 0x27 for OFF).
  */
 static void test_torque_commands() {
     auto transport = std::make_unique<test_support::FakeTransport>();
@@ -59,32 +59,32 @@ static void test_torque_commands() {
     driver.open();
     driver.torqueOn();
 
-    // Vérifier la trame d'activation du couple
+    // Check the torque-enable frame
     const auto expected_on = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Write),
-        0x26,  // Registre torque ON
+        0x26,  // Torque ON register
         {0x00}
     );
     assert(raw->last_write == expected_on);
 
     driver.torqueOff();
 
-    // Vérifier la trame de désactivation du couple
+    // Check the torque-disable frame
     const auto expected_off = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Write),
-        0x27,  // Registre torque OFF
+        0x27,  // Torque OFF register
         {0x00}
     );
     assert(raw->last_write == expected_off);
 }
 
 /**
- * @brief Test de l'encodage des commandes de mouvement servo.
+ * @brief Tests the encoding of servo move commands.
  *
- * Vérifie que servoMove() encode correctement :
- * - L'ID du servo
- * - L'angle converti (90° -> 0x7F)
- * - La vitesse (1000 -> 0x03E8 en big-endian)
+ * Verifies that servoMove() correctly encodes:
+ * - The servo ID
+ * - The converted angle (90° -> 0x7F)
+ * - The speed (1000 -> 0x03E8 in big-endian)
  */
 static void test_servo_move_frame_encoding() {
     auto transport = std::make_unique<test_support::FakeTransport>();
@@ -94,24 +94,24 @@ static void test_servo_move_frame_encoding() {
     driver.open();
     driver.servoMove(5, 90, 1000);
 
-    // Trame attendue : Write vers 0x40 avec [servo_id, angle_byte, speed_high, speed_low]
+    // Expected frame: Write to 0x40 with [servo_id, angle_byte, speed_high, speed_low]
     const auto expected = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Write),
-        0x40,  // Registre position servo
+        0x40,  // Servo position register
         {
-            5,       // ID du servo
-            0x7F,    // Angle 90° converti
-            0x03, 0xE8,  // Vitesse 1000 en big-endian
+            5,       // Servo ID
+            0x7F,    // Angle 90° converted
+            0x03, 0xE8,  // Speed 1000 in big-endian
         }
     );
     assert(raw->last_write == expected);
 }
 
 /**
- * @brief Test de la validation des paramètres servoMove().
+ * @brief Tests parameter validation in servoMove().
  *
- * Vérifie que servoMove() rejette les IDs de servo invalides
- * (doit être entre 1 et 18).
+ * Verifies that servoMove() rejects invalid servo IDs
+ * (must be between 1 and 18).
  */
 static void test_servo_move_validation() {
     auto transport = std::make_unique<test_support::FakeTransport>();
@@ -119,7 +119,7 @@ static void test_servo_move_validation() {
 
     bool thrown = false;
     try {
-        driver.servoMove(0, 90, 1000);  // ID 0 invalide
+        driver.servoMove(0, 90, 1000);  // ID 0 is invalid
     } catch (const std::invalid_argument&) {
         thrown = true;
     }
@@ -127,20 +127,20 @@ static void test_servo_move_validation() {
 }
 
 /**
- * @brief Test de la lecture d'angle brut d'un servo.
+ * @brief Tests reading a servo's raw angle data.
  *
- * Simule une réponse de la carte et vérifie que readServoAngle()
- * retourne les bonnes données après décodage de la trame.
+ * Simulates a board response and verifies that readServoAngle() returns the
+ * correct data after decoding the frame.
  */
 static void test_read_servo_angle() {
     auto transport = std::make_unique<test_support::FakeTransport>();
     auto* raw = transport.get();
 
-    // Simuler la réponse de la carte : trame Reply avec les 18 angles servos
-    // (1 octet signé par servo, servo 7 = index 6).
+    // Simulate the board response: a Reply frame carrying all 18 servo angles
+    // (one signed byte per servo, so servo 7 lives at index 6).
     raw->next_read = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Reply),
-        0x50,  // Registre angle servo
+        0x50,  // Servo angle register
         {
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x5A,
@@ -153,30 +153,30 @@ static void test_read_servo_angle() {
     driver.open();
     const auto response = driver.readServoAngle(7);
 
-    // Vérifier que la commande de lecture a été envoyée
+    // Check that the read command was sent
     const auto expected = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Read),
         0x50,
-        {7}  // ID du servo à lire
+        {7}  // ID of the servo to read
     );
     assert(raw->last_write == expected);
 
-    // Vérifier que les données de réponse sont correctes
+    // Check that the response data is correct
     assert(response.size() == 18);
     assert(response[6] == 0x5A);
 }
 
 /**
- * @brief Test de la lecture d'angle en degrés d'un servo.
+ * @brief Tests reading a servo's angle in degrees.
  *
- * Teste la méthode readServoAngleDeg() qui extrait l'octet du servo cible
- * depuis les 18 octets de réponse et convertit en degrés.
+ * Exercises readServoAngleDeg(), which extracts the target servo's byte from
+ * the 18-byte response and converts it to degrees.
  */
 static void test_read_servo_angle_deg() {
     auto transport = std::make_unique<test_support::FakeTransport>();
     auto* raw = transport.get();
 
-    // Simuler une réponse 18 servos où le servo 3 vaut +90° (0x7F)
+    // Simulate an 18-servo response where servo 3 reads +90° (0x7F)
     raw->next_read = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Reply),
         0x50,
@@ -195,15 +195,15 @@ static void test_read_servo_angle_deg() {
 }
 
 /**
- * @brief Test de conversion d'un angle négatif.
+ * @brief Tests conversion of a negative angle.
  *
- * Vérifie qu'un octet protocole négatif est correctement converti en degrés.
+ * Verifies that a negative protocol byte is correctly converted to degrees.
  */
 static void test_read_servo_angle_deg_negative() {
     auto transport = std::make_unique<test_support::FakeTransport>();
     auto* raw = transport.get();
 
-    // Servo 5 = -90° en protocole => 0x80 (soit -128 signé)
+    // Servo 5 = -90° in protocol units => 0x80 (i.e. -128 as a signed byte)
     raw->next_read = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Reply),
         0x50,
@@ -222,16 +222,16 @@ static void test_read_servo_angle_deg_negative() {
 }
 
 /**
- * @brief Test de la lecture complète d'état d'un servo.
+ * @brief Tests reading a servo's full state.
  *
- * Teste readServoState() qui retourne une structure complète
- * avec ID, angle, vitesse et état du couple.
+ * Exercises readServoState(), which returns a complete structure with the
+ * servo's ID, angle, speed and torque state.
  */
 static void test_read_servo_state() {
     auto transport = std::make_unique<test_support::FakeTransport>();
     auto* raw = transport.get();
 
-    // Simuler une réponse 18 servos où le servo 2 vaut ~45° (0x40)
+    // Simulate an 18-servo response where servo 2 reads ~45° (0x40)
     raw->next_read = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Reply),
         0x50,
@@ -247,7 +247,7 @@ static void test_read_servo_state() {
     driver.open();
     const auto state = driver.readServoState(2);
 
-    // Vérifier tous les champs de l'état
+    // Check every field of the returned state
     assert(state.id == 2);
     assert(state.angle_deg == 45);
     assert(state.speed == 0);
@@ -255,10 +255,10 @@ static void test_read_servo_state() {
 }
 
 /**
- * @brief Test de l'accès bas-niveau aux registres.
+ * @brief Tests low-level register access.
  *
- * Vérifie que les méthodes write() et read() fonctionnent
- * correctement pour l'accès direct aux registres.
+ * Verifies that the write() and read() methods work correctly for direct
+ * register access.
  */
 static void test_low_level_access() {
     auto transport = std::make_unique<test_support::FakeTransport>();
@@ -267,11 +267,11 @@ static void test_low_level_access() {
 
     driver.open();
 
-    // Test écriture
+    // Write path
     driver.write(0x50, {0xAA, 0xBB});
     assert(!raw->last_write.empty());
 
-    // Test lecture avec réponse simulée
+    // Read path with a simulated response
     raw->next_read = Protocol::buildFrame(
         static_cast<uint8_t>(Instruction::Reply),
         0x51,
@@ -282,15 +282,15 @@ static void test_low_level_access() {
 }
 
 /**
- * @brief Test que le constructeur rejette un transport null.
+ * @brief Tests that the constructor rejects a null transport.
  *
- * Vérifie que Driver(nullptr) lève une invalid_argument.
+ * Verifies that Driver(nullptr) throws std::invalid_argument.
  */
 static void test_null_transport_rejected() {
     bool thrown = false;
     try {
         Driver driver(nullptr);
-        (void)driver;  // Éviter warning unused variable
+        (void)driver;  // Avoid unused-variable warning
     } catch (const std::invalid_argument&) {
         thrown = true;
     }
@@ -298,10 +298,10 @@ static void test_null_transport_rejected() {
 }
 
 /**
- * @brief Fonction principale des tests.
+ * @brief Test entry point.
  *
- * Exécute tous les tests unitaires. En cas d'échec d'assertion,
- * le programme s'arrête avec un code d'erreur.
+ * Runs every unit test in sequence. If an assertion fails, the program
+ * aborts with a non-zero exit status.
  */
 int main() {
     test_open_close_passthrough();

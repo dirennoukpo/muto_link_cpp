@@ -1,3 +1,19 @@
+/**
+ * @file imu_raw_loop_loader.cpp
+ * @brief Example: IMU telemetry via the C API, loading the shared library at
+ *        runtime with dlopen()/dlsym() instead of link-time binding.
+ *
+ * This shows the pure-FFI path: nothing but the C header is needed at compile
+ * time; the .so is resolved dynamically. RAII (LibraryApi) guarantees the
+ * library handle is dlclose()'d on exit.
+ *
+ * Usage:
+ * @code
+ * ./muto_link_cpp_imu_raw_loop_loader [library_path] [serial_port]
+ * # defaults: ./build/libmuto_link_cpp_lib.so  /dev/ttyUSB0
+ * @endcode
+ */
+
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -180,7 +196,7 @@ int main(int argc, char** argv) {
             std::cout << "GYRO (°/s)      | X: " << std::setw(7) << toDegPerSec(raw.gyro_x)
                       << " | Y: " << std::setw(7) << toDegPerSec(raw.gyro_y)
                       << " | Z: " << std::setw(7) << toDegPerSec(raw.gyro_z) << std::endl;
-            std::cout << "TEMPÉRATURE     | " << static_cast<int>(angles.temperature_c) << "°C" << std::endl;
+            std::cout << "TEMPERATURE     | " << static_cast<int>(angles.temperature_c) << "°C" << std::endl;
             std::cout << "-------------------------------------------------------" << std::endl;
             std::cout << std::flush;
 
@@ -189,10 +205,10 @@ int main(int argc, char** argv) {
 
         api.close(sensor);
         api.destroy(sensor);
-        std::cout << "\nFin de la télémétrie." << std::endl;
+        std::cout << "\nTelemetry stopped." << std::endl;
         return 0;
     } catch (const std::exception& error) {
-        std::cerr << "Erreur critique : " << error.what() << std::endl;
+        std::cerr << "Critical error: " << error.what() << std::endl;
         return 1;
     }
 }

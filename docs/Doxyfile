@@ -1,0 +1,141 @@
+# ============================================================================
+#  Doxygen configuration for MUTO Link C++
+# ============================================================================
+#
+#  How to use
+#  ----------
+#  Install Doxygen (and optionally Graphviz for diagrams), then run from the
+#  REPOSITORY ROOT (all paths below are relative to that directory):
+#
+#      doxygen docs/Doxyfile
+#
+#  The generated HTML lands in docs/api/html/index.html.
+#
+#  Alternatively, via CMake:
+#
+#      cmake -S . -B build -DMUTO_LINK_CPP_BUILD_DOCS=ON
+#      cmake --build build --target docs
+#
+#  Only the non-default options are set here; every other option keeps its
+#  Doxygen default. This keeps the file short and easy to audit.
+# ============================================================================
+
+#---------------------------------------------------------------------------
+# Project identity
+#---------------------------------------------------------------------------
+PROJECT_NAME           = "MUTO Link C++"
+PROJECT_NUMBER         = 1.0.0
+PROJECT_BRIEF          = "C++17 library to drive the MUTO-rs robot (servos + IMU) over a serial link"
+OUTPUT_DIRECTORY       = docs/api
+CREATE_SUBDIRS         = NO
+OUTPUT_LANGUAGE        = English
+
+#---------------------------------------------------------------------------
+# What to parse
+#---------------------------------------------------------------------------
+# README.md becomes the landing page (see USE_MDFILE_AS_MAINPAGE below).
+# The docs/ Markdown guides (plus CONTRIBUTING/CHANGELOG) are picked up as
+# "Related Pages".
+INPUT                  = README.md \
+                         CONTRIBUTING.md \
+                         CHANGELOG.md \
+                         include \
+                         src \
+                         docs
+FILE_PATTERNS          = *.hpp *.h *.cpp *.md
+RECURSIVE              = YES
+EXCLUDE                = build docs/api
+INPUT_ENCODING         = UTF-8
+USE_MDFILE_AS_MAINPAGE = README.md
+
+# Generate GitHub-compatible heading anchors so the README's table-of-contents
+# links (e.g. [Features](#features)) resolve on the Doxygen main page too.
+MARKDOWN_ID_STYLE      = GITHUB
+
+#---------------------------------------------------------------------------
+# Extraction: document everything, including private registers and helpers,
+# so the generated reference is a complete map of the code base.
+#---------------------------------------------------------------------------
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = YES
+EXTRACT_STATIC         = YES
+EXTRACT_LOCAL_CLASSES  = YES
+EXTRACT_ANON_NSPACES   = YES
+INTERNAL_DOCS          = YES
+
+#---------------------------------------------------------------------------
+# Comment parsing
+#---------------------------------------------------------------------------
+JAVADOC_AUTOBRIEF      = YES
+QT_AUTOBRIEF           = YES
+MARKDOWN_SUPPORT       = YES
+AUTOLINK_SUPPORT       = YES
+BUILTIN_STL_SUPPORT    = YES
+TAB_SIZE               = 4
+SORT_MEMBER_DOCS       = NO
+SORT_BRIEF_DOCS        = NO
+
+# Strip the repo root from displayed paths so they read as include/muto_link/...
+STRIP_FROM_PATH        = .
+STRIP_FROM_INC_PATH    = include
+
+#---------------------------------------------------------------------------
+# Preprocessing: neutralise the export/visibility macro so the parser sees
+# clean declarations, and treat MUTO_LINK_STATIC as if it were defined.
+#---------------------------------------------------------------------------
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = MUTO_LINK_API= \
+                         MUTO_LINK_STATIC \
+                         __cplusplus
+
+#---------------------------------------------------------------------------
+# Source browser: cross-referenced, syntax-highlighted source listings.
+#---------------------------------------------------------------------------
+SOURCE_BROWSER         = YES
+INLINE_SOURCES         = NO
+REFERENCED_BY_RELATION = YES
+REFERENCES_RELATION    = YES
+VERBATIM_HEADERS       = YES
+
+#---------------------------------------------------------------------------
+# Diagnostics
+#---------------------------------------------------------------------------
+QUIET                  = YES
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_NO_PARAMDOC       = YES
+WARN_AS_ERROR          = NO
+
+#---------------------------------------------------------------------------
+# HTML output
+#---------------------------------------------------------------------------
+GENERATE_HTML          = YES
+HTML_OUTPUT            = html
+GENERATE_TREEVIEW      = YES
+DISABLE_INDEX          = NO
+FULL_SIDEBAR           = NO
+HTML_COLORSTYLE        = AUTO_LIGHT
+SEARCHENGINE           = YES
+
+# We do not need LaTeX/PDF, man pages, etc.
+GENERATE_LATEX         = NO
+GENERATE_MAN           = NO
+GENERATE_RTF           = NO
+GENERATE_XML           = NO
+
+#---------------------------------------------------------------------------
+# Diagrams (requires Graphviz "dot"). Kept modest so generation stays fast.
+#---------------------------------------------------------------------------
+HAVE_DOT               = YES
+UML_LOOK               = YES
+CLASS_GRAPH            = YES
+COLLABORATION_GRAPH    = YES
+INCLUDE_GRAPH          = YES
+INCLUDED_BY_GRAPH      = YES
+CALL_GRAPH             = NO
+CALLER_GRAPH           = NO
+DOT_IMAGE_FORMAT       = svg
+INTERACTIVE_SVG        = YES
